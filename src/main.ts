@@ -2,8 +2,9 @@ import './styles.css';
 import { ago, isScreen, render, renderMessage, type Screen } from './render';
 import { CARDS_SHOWN, landingAt, renderVisitors, type VisitorsView } from './visitors';
 import { isSort, renderLandings, ROWS_SHOWN, type LandingsView } from './landings';
+import { keyOf, readPush, renderAlert, subscribe, type AlertView, type Push } from './alerts';
 import { DEFAULT_PATH, isPathKey, type PathKey } from '../worker/shape';
-import type { Landings, Span, Stats, Visitors } from './stats';
+import type { Alerts, Landings, Sent, Span, Stats, Visitors } from './stats';
 import { isSpan } from '../worker/spans';
 import { fetchEnded, fetchingIcon, fetchStarted } from './fetching';
 
@@ -21,6 +22,9 @@ import { fetchEnded, fetchingIcon, fetchStarted } from './fetching';
 // path and the span for a bookmark without them.
 // Each screen and each path filter keeps its own last answer, so switching
 // paints at once and then refreshes.
+//
+// The numbers screen ends with the alert's section (alerts.ts). The page asks
+// the worker for the alert once as it opens, and again with each tap there.
 
 const API = `${import.meta.env.BASE_URL}api/`;
 const TOKEN_KEY = 'pulse.token';
@@ -108,6 +112,10 @@ const paramSort = param('sort');
 const landingsView: LandingsView = { site: param('site'), sort: isSort(paramSort) ? paramSort : 'visits', rows: ROWS_SHOWN };
 let landings: Landings | null = stored<Landings>(LANDINGS_KEY);
 
+// The alert as the worker has it, and whether this browser gets it.
+const alertView: AlertView = { alerts: null, push: 'off', busy: false, said: '' };
+let subscription: PushSubscription | null = null;
+
 let fetchedLocal = 0;
 let inflight: Promise<void> | null = null;
 
@@ -123,7 +131,7 @@ const apiUrl = () => ({
 function html(note: string): string {
   if (screen === 'visitors') return visitors ? renderVisitors(visitors, view, note) : renderMessage(screen, 'pulse', note || 'loading…');
   if (screen === 'landings') return landings ? renderLandings(landings, landingsView, note) : renderMessage(screen, 'pulse', note || 'loading…');
-  return stats ? render(stats, note, path) : renderMessage(screen, 'pulse', note || 'loading…', path);
+  return stats ? render(stats, note, path, renderAlert(alertView)) : renderMessage(screen, 'pulse', note || 'loading…', path);
 }
 
 // A repaint replaces the whole screen, so it puts back what the reader had: a
@@ -194,14 +202,19 @@ function narrowLandings(changes: Partial<Pick<LandingsView, 'site' | 'sort'>>) {
 
 // Every tap the screens wire, by the attribute on what was tapped.
 root.addEventListener('click', (e) => {
-  const tapped = (e.target as Element).closest<HTMLElement>('#refresh, [data-screen], [data-path], [data-span], [data-more], [data-site], [data-landing], [data-open], [data-of-site], [data-sort], [data-more-rows]');
+  const tapped = (e.target as Element).closest<HTMLElement>('#refresh, [data-screen], [data-path], [data-span], [data-more], [data-site], [data-landing], [data-open], [data-of-site], [data-sort], [data-more-rows], [data-alert], [data-alert-at]');
   if (!tapped) return;
+  const { alert, alertAt } = tapped.dataset;
   const { site, landing, open, ofSite } = tapped.dataset;
   const toSort = tapped.dataset.sort ?? null;
   const toScreen = tapped.dataset.screen ?? null;
   const toPath = tapped.dataset.path ?? null;
   const toSpan = tapped.dataset.span ?? null;
   if (tapped.id === 'refresh') void refresh(true);
+  else if (alert === 'on') void alertTap(turnOn);
+  else if (alert === 'off') void alertTap(turnOff);
+  else if (alert === 'test') void alertTap(sendTest);
+  else if (alertAt !== undefined) void alertTap(async () => { alertView.alerts = await alertsApi<Alerts>('/settings', { n: Number(alertAt) }); });
   else if (isScreen(toScreen)) showScreen(toScreen);
   else if (isPathKey(toPath)) choosePath(toPath);
   else if (isSpan(toSpan)) chooseSpan(toSpan);
@@ -266,12 +279,99 @@ async function refresh(force = false): Promise<void> {
   return inflight;
 }
 
+// ---------------------------------------------------------------------------
+// The alert
+// ---------------------------------------------------------------------------
+
+// One of the alert's routes: a GET, or a POST when there is something to send.
+async function alertsApi<T>(path = '', body?: unknown): Promise<T> {
+  const res = await fetch(`${API}alerts${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token() ?? ''}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof answer?.error === 'string' ? answer.error : `${res.status} ${res.statusText}`);
+  return answer as T;
+}
+
+const repaintAlert = () => { if (screen === 'numbers' && stats) paint(); };
+
+// In dev, ?push=on|off|denied|install|unsupported draws that state, since a
+// desktop tab can't be an iPhone's Safari or a browser that said no.
+const PUSHES: Push[] = ['on', 'off', 'denied', 'install', 'unsupported'];
+const drawnPush = (read: Push): Push => {
+  const asked = import.meta.env.DEV ? param('push') : null;
+  return PUSHES.find((p) => p === asked) ?? read;
+};
+
+// As the app opens: the alert from the worker, and what this browser is
+// subscribed to. iOS can drop a subscription without saying so, and the worker
+// can lose one, so the app tells the worker the one it holds every time. A
+// subscription made with a key the worker no longer has is no subscription.
+async function loadAlert() {
+  if (!token()) return;
+  try {
+    const [read, alerts] = await Promise.all([readPush(), alertsApi<Alerts>()]);
+    const held = read.subscription && alerts.key !== null && keyOf(read.subscription) === alerts.key ? read.subscription : null;
+    subscription = held;
+    alertView.push = drawnPush(read.push === 'on' && !held ? 'off' : read.push);
+    alertView.alerts = held ? await alertsApi<Alerts>('/subscribe', held.toJSON()) : alerts;
+  } catch (e) {
+    alertView.said = `The alert didn't load: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  repaintAlert();
+}
+
+// A tap in the alert's section: the buttons dim while it is at the worker, and what went wrong is said under them.
+async function alertTap(act: () => Promise<void>) {
+  if (alertView.busy) return;
+  alertView.busy = true;
+  alertView.said = '';
+  repaintAlert();
+  try { await act(); } catch (e) { alertView.said = e instanceof Error ? e.message : String(e); }
+  alertView.busy = false;
+  repaintAlert();
+}
+
+async function turnOn() {
+  const key = alertView.alerts?.key;
+  if (!key) return;
+  const made = await subscribe(key); // first, so permission is asked in the tap
+  if (!made) {
+    alertView.push = Notification.permission === 'denied' ? 'denied' : 'off';
+    alertView.said = 'Notifications weren’t allowed.';
+    return;
+  }
+  subscription = made;
+  alertView.alerts = await alertsApi<Alerts>('/subscribe', made.toJSON());
+  alertView.push = 'on';
+}
+
+async function turnOff() {
+  if (subscription) {
+    alertView.alerts = await alertsApi<Alerts>('/unsubscribe', { endpoint: subscription.endpoint });
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  alertView.push = 'off';
+}
+
+async function sendTest() {
+  if (!subscription) throw new Error('This browser holds no subscription. Turn the alert off and on again.');
+  const sent = await alertsApi<Sent>('/test', { endpoint: subscription.endpoint });
+  alertView.said = sent.ok ? 'Sent. It should be on this device in a few seconds.'
+    : `The push service refused it: ${sent.status}${sent.reason ? ` ${sent.reason}` : ''}`;
+}
+
 desktop.addEventListener('change', () => { view.wide = desktop.matches; paint(); });
 
 // First paint from the last answer, so the installed app opens on numbers or
 // cards, then the network replaces them.
 paint();
 void refresh(true);
+void loadAlert();
 
 setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refresh(); });

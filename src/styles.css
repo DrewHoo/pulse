@@ -146,6 +146,19 @@ button { font: inherit; color: inherit; }
 .foot { margin: 4px 2px 0; color: var(--mute); font-size: 11px; }
 .foot.recur { margin: 0 0 10px; }
 
+/* The alert's section, the last of the numbers screen's lists: what it does,
+   the choices of n as the site picker's buttons, and what this browser can do. */
+.alert header { grid-template-columns: 1fr auto; }
+.alert .state { color: var(--mute); }
+.alert .state.on { color: var(--up); }
+.alert .says { margin: 6px 2px 8px; font-size: 13px; }
+.alert .says b { font-family: var(--num); color: var(--accent); }
+.alert .paths { margin-bottom: 6px; }
+.alert .paths button:disabled { opacity: 0.5; cursor: default; }
+.alert .acts button { color: var(--fg); padding: 5px 12px; }
+.alert .cant, .alert .said { margin: 2px 2px 6px; font-size: 12px; color: var(--mute); }
+.alert .said { color: var(--accent); overflow-wrap: anywhere; }
+
 .message { padding: 24px 0; color: var(--mute); }
 .message h2 { color: var(--fg); font-size: 16px; margin-bottom: 6px; }
 .message p { margin: 0; word-break: break-word; }

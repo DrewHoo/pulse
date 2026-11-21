@@ -18,6 +18,8 @@ const env: Env = {
   MIXPANEL_EXPORT: 'https://data.mixpanel.invalid',
   PAGEVIEW_EVENT: '$mp_web_page_view',
   UNFURL_EVENT: 'share unfurl',
+  VAPID_SUBJECT: 'https://drewhoover.com',
+  PULSE_PAGE: 'https://drewhoover.com/pulse/',
 };
 // Work the worker leaves running behind a response. A request here waits for
 // it, so the calls a test counts are all in before it counts them.
@@ -404,5 +406,48 @@ describe('the pages Reddit\'s visitors landed on', () => {
     await stats('?path=all');
     expect(exports()).toHaveLength(weekDays());
     expect(most).toBe(2);
+  });
+});
+
+describe('the alert', () => {
+  const kept = new Map<string, string>();
+  const withAlerts: Env = {
+    ...env,
+    ALERTS: {
+      get: async (key: string) => (kept.has(key) ? JSON.parse(kept.get(key)!) : null),
+      put: async (key: string, value: string) => { kept.set(key, value); },
+    },
+    VAPID_JWK: JSON.stringify({ kty: 'EC', crv: 'P-256', x: 'A'.repeat(43), y: 'A'.repeat(43), d: 'A'.repeat(43) }), // the shape of a key; nothing here signs with it
+  };
+  const alerts = (path = '', init: RequestInit = {}, token = 'test-token') => worker.fetch(
+    new Request(`https://drewhoover.com/pulse/api/alerts${path}`, { ...init, headers: { authorization: `Bearer ${token}` } }),
+    withAlerts, ctx,
+  );
+  beforeEach(() => kept.clear());
+
+  it('has routes behind the token, and takes a POST on the ones that change something', async () => {
+    expect((await alerts('', {}, 'wrong')).status).toBe(401);
+    expect((await alerts()).status).toBe(200);
+    expect((await alerts('/settings', { method: 'POST', body: '{"n":50}' })).status).toBe(200);
+    expect(await (await alerts()).json()).toMatchObject({ n: 50, devices: 0 });
+    expect((await alerts('/nothing')).status).toBe(404);
+  });
+
+  it('leaves the screens\' routes GET only', async () => {
+    const res = await worker.fetch(
+      new Request('https://drewhoover.com/pulse/api/stats', { method: 'POST', headers: { authorization: 'Bearer test-token' } }), env, ctx,
+    );
+    expect(res.status).toBe(405);
+  });
+
+  it('checks on the schedule with one export call, and none while no device is subscribed', async () => {
+    const run = () => worker.scheduled({} as ScheduledController, withAlerts);
+    await run();
+    expect(calls).toEqual([]);
+    kept.set('devices', JSON.stringify([{ endpoint: 'https://web.push.apple.com/QOphone', keys: { p256dh: 'p', auth: 'a' }, added: '' }]));
+    await run();
+    expect(exports()).toHaveLength(1);
+    expect(queries()).toEqual([]);
+    expect(JSON.parse(kept.get('state')!)).toMatchObject({ count: 0 });
   });
 });

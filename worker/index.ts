@@ -1,4 +1,4 @@
-// The pulse API: two JSON endpoints in front of Mixpanel, so the service
+// The pulse API: JSON endpoints in front of Mixpanel, so the service
 // account never leaves Cloudflare and the static page on GitHub Pages holds
 // nothing secret. Routed at drewhoover.com/pulse/api/*, same-origin with the
 // page, so no CORS.
@@ -8,7 +8,13 @@
 //                            since midnight or ?span=week
 //   GET /pulse/api/landings  bearer token (or ?k=), the landings screen's JSON,
 //                            the last seven days
+//   GET /pulse/api/alerts    bearer token (or ?k=), the alert as it stands, and
+//                            four POSTs under it (alerts.ts, alertsRoute)
 //   GET /pulse/api/health    no auth, whether the secrets are set
+//
+// A cron trigger also runs the alert's check (alerts.ts, specs/alerts.spec.md):
+// one export call each few minutes while a device is subscribed, which no
+// cached group below answers, since a check wants the last hour as it is now.
 //
 // The screens count from Mixpanel's raw export, one UTC day a call, real
 // users only (shape.ts, realWhere): no bots and none of Drew's own devices.
@@ -39,13 +45,14 @@ import {
   type PathKey, type Previews, type Series,
 } from './shape';
 import { ACTS, MEASURE_DAYS, MEASURES_JQL, measures, RESOLVE_SECONDS, SESSION_MINUTES, type MeasureDays } from './measures';
+import { alertsRoute, check, isAlertsRoute, type AlertEnv, type Load } from './alerts';
 import { landingsOf } from './landings';
 import { numbersOf, WEEK_HOURS } from './numbers';
 import { addDays, localNow, offsetMs, type LocalNow } from './time';
 import { isSpan, type Span } from './spans';
 import { exportDays, landingsFrom, readExport, spanHours, visitorsOf, type SiteEvent } from './visitors';
 
-export interface Env {
+export interface Env extends AlertEnv {
   MIXPANEL_SERVICE_ACCOUNT?: string; // secret: "<username>:<secret>" of a Mixpanel service account
   PULSE_TOKEN?: string;              // secret: the bearer token the page and the widget send
   MIXPANEL_PROJECT_ID: string;
@@ -158,11 +165,13 @@ async function fetchMeasures(c: Client, today: string, url: string): Promise<Mea
 }
 
 // One UTC day of browsers' events from the raw export, real users only: the
-// export's `where` takes the same expression the segmentation calls do.
-async function fetchDay(c: Client, date: string): Promise<SiteEvent[]> {
+// export's `where` takes the same expression the segmentation calls do. The
+// alert's check asks for two days in the hour after UTC midnight, to spend one
+// call where the screens' day a call would spend two.
+async function fetchDay(c: Client, date: string, to = date): Promise<SiteEvent[]> {
   const { env } = c;
   const url = new URL(`${env.MIXPANEL_EXPORT}/api/2.0/export`);
-  const params = { project_id: env.MIXPANEL_PROJECT_ID, from_date: date, to_date: date, where: realWhere, time_in_ms: 'true' };
+  const params = { project_id: env.MIXPANEL_PROJECT_ID, from_date: date, to_date: to, where: realWhere, time_in_ms: 'true' };
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   return readExport(await (await ask(c, 'export', url, {}, 'text/plain')).text());
 }
@@ -357,15 +366,25 @@ export default {
     const path = url.pathname.replace(/^\/pulse\/api/, '').replace(/\/$/, '') || '/';
     const configured = Boolean(env.MIXPANEL_SERVICE_ACCOUNT && env.PULSE_TOKEN);
 
-    if (path === '/health') return json({ ok: true, configured });
+    if (path === '/health') return json({ ok: true, configured, alerts: Boolean(env.ALERTS && env.VAPID_JWK) });
     const route = ROUTES.get(path);
-    if (!route) return json({ error: 'not found' }, 404);
-    if (req.method !== 'GET') return json({ error: 'method not allowed' }, 405);
+    if (!route && !isAlertsRoute(path)) return json({ error: 'not found' }, 404);
+    if (route && req.method !== 'GET') return json({ error: 'method not allowed' }, 405);
     if (!configured) {
       return json({ error: 'worker not configured: set the PULSE_TOKEN and MIXPANEL_SERVICE_ACCOUNT secrets' }, 503);
     }
     const given = bearer(req) ?? url.searchParams.get('k');
     if (!given || !sameToken(given, env.PULSE_TOKEN!)) return json({ error: 'unauthorized' }, 401);
-    return route(url, env, ctx);
+    if (route) return route(url, env, ctx);
+    const answer = await alertsRoute(req, path, env);
+    return json(answer.body, answer.status);
+  },
+
+  // The alert's check. Its outcome is the worker's log line for the run.
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    if (!env.MIXPANEL_SERVICE_ACCOUNT) return;
+    const client: Client = { env, run: pool(1), limited: false };
+    const load: Load = (from, to) => fetchDay(client, from, to);
+    console.log(`alert check: ${await check(env, load)}`);
   },
 } satisfies ExportedHandler<Env>;

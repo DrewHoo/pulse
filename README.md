@@ -2,7 +2,8 @@
 
 Three screens of drewhoover.com's visitors. The numbers screen counts them, the
 visitors screen (below) says what each one did, and the landings screen (below)
-says where the week's visits landed and how far they went.
+says where the week's visits landed and how far they went. An alert (below)
+sends a notification to Drew's phone when the last hour is busy.
 
 The numbers are the visitors with their pageviews beside them:
 this hour, today against yesterday at the same hour, the last seven days, how
@@ -143,6 +144,33 @@ the median visit and pages a visit, of the visits that started that day and
 landed under the picker's site. A visit counts 30 minutes at most toward the
 minutes.
 
+## The alert
+
+A notification on the installed pulse app when the visitors in the last hour
+reach a number Drew picks. `specs/alerts.spec.md` has the rules and the reasons,
+and `specs/alerts/*.png` are its section of the numbers screen.
+
+A cron trigger runs a **check** every 5 minutes: one export call for the UTC
+day, the visitors with a page view in the 60 minutes before it on every site
+together, and a rule (`worker/alerts.ts`, `decide`). The check sends when the
+count is n or more and no alert has gone at this n, or the count is double the
+last alert's, or the count has been under n since and the last alert was an
+hour ago or more. With no device subscribed a check asks Mixpanel nothing. With
+one it's 12 calls an hour beside the screens' 16 or so.
+
+The notification is a Web Push, which iOS takes from a web app on the home
+screen since 16.4, with no Apple developer account. `worker/push.ts` encrypts
+and signs it with WebCrypto, and `public/sw.js` shows it where the browser
+doesn't show it itself. The title is the count, the lines under it the sites
+and sources with the most of those visitors, and a tap opens the visitors
+screen.
+
+The Alert section at the foot of the numbers screen turns it on for the
+browser it's open in, picks n (10, 25, 50, 100 or 250, for every device), and
+sends a test. It also says when the last check ran and what it counted, which
+is how to tell the schedule is running. The worker keeps the devices, n and the
+last check in a KV namespace bound as `ALERTS`.
+
 ## The three numbers
 
 Settled 2026-11-04, for `specs/strategy.spec.md` in Putting Up Numbers. A
@@ -194,6 +222,18 @@ Instant has no such row.
    `CLOUDFLARE_API_TOKEN` repo secret and let `deploy.yml` do it on push.
 4. Project id, timezone, the pageview event and the two Mixpanel hosts (the
    Query API's and the export's) are `vars` in `worker/wrangler.jsonc`.
+5. The alert needs a push key pair, set once. A second pair orphans every
+   subscription.
+
+   ```bash
+   node scripts/gen-vapid.mjs | pnpm exec wrangler secret put VAPID_JWK -c worker/wrangler.jsonc
+   ```
+
+   Its `ALERTS` namespace has no id in `worker/wrangler.jsonc`, so the first
+   deploy creates it, and a deploy from CI needs a token that can edit Workers
+   KV. Then open the installed app on the phone, and tap "notify me here" and
+   "send a test" at the foot of the numbers screen. `/pulse/api/health` says
+   `alerts: true` once the namespace and the secret are both there.
 
 ## Dev
 
@@ -213,5 +253,12 @@ neither needs `?k=`: Vite's proxy sends the worker's token itself
   on 2026-11-17; point `MIXPANEL_API` and `MIXPANEL_EXPORT` at a mock there, or
   replay a saved export.
 
-`pnpm test` covers the shaping of Mixpanel's answers, `pnpm run typecheck` covers
-the page, the Vite config and the worker.
+A dev worker runs no cron by itself. `pnpm exec wrangler dev -c worker/wrangler.jsonc --port 8787 --test-scheduled`
+runs a check at `http://localhost:8787/__scheduled`, with a `VAPID_JWK` line in
+`worker/.dev.vars`. The page draws a state of the Alert section a desktop tab
+can't be in with `?push=on`, `off`, `denied`, `install` or `unsupported`, in dev
+only.
+
+`pnpm test` covers the shaping of Mixpanel's answers, the alert's rule and the
+push's encryption, and `pnpm run typecheck` covers the page, the Vite config and
+the worker.

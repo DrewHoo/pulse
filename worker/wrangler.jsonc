@@ -9,7 +9,16 @@
   "routes": [{ "pattern": "drewhoover.com/pulse/api/*", "zone_name": "drewhoover.com" }],
   "workers_dev": false,
   "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // The alert (specs/alerts.spec.md): a check each 5 minutes, CHECK_MINUTES in
+  // thresholds.ts, and the namespace that holds its devices, its number and
+  // what the last check found. The binding has no id, so the first deploy
+  // creates the namespace.
+  //   node scripts/gen-vapid.mjs | pnpm exec wrangler secret put VAPID_JWK -c worker/wrangler.jsonc
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [{ "binding": "ALERTS" }],
   "vars": {
+    "VAPID_SUBJECT": "https://drewhoover.com",
+    "PULSE_PAGE": "https://drewhoover.com/pulse/",
     "MIXPANEL_PROJECT_ID": "3518004",
     "MIXPANEL_TZ": "America/New_York",
     "MIXPANEL_API": "https://mixpanel.com",

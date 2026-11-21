@@ -142,7 +142,7 @@ function viewName(url: string): string {
 }
 
 // "Sat 8p", or "8p" when it is today, in the phone's own timezone.
-function whenAt(at: number, now: Date = new Date()): string {
+export function whenAt(at: number, now: Date = new Date()): string {
   const then = new Date(at);
   const hour = hourLabel(then.getHours());
   return then.toDateString() === now.toDateString() ? hour : `${DAY[then.getDay()]} ${hour}`;
@@ -249,7 +249,8 @@ function picker(current: PathKey | undefined): string {
   ).join('')}</nav>`;
 }
 
-export function render(s: Stats, note = '', path: PathKey = s.path): string {
+// `alert` is the alert's section (alerts.ts), which main.ts draws from its own answer.
+export function render(s: Stats, note = '', path: PathKey = s.path, alert = ''): string {
   const t = s.totals;
   // the worker served a kept copy because Mixpanel refused or failed
   if (!note && s.staleSince) note = `Mixpanel didn't answer (likely its hourly limit): numbers from ${ago(s.staleSince)}`;
@@ -285,6 +286,7 @@ export function render(s: Stats, note = '', path: PathKey = s.path): string {
     ${list('Pages', s.pages)}
     ${shares(s.shares)}
     ${reddit(s)}
+    ${alert}
   </div>
   </div>`;
 }
