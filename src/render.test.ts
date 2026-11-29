@@ -9,6 +9,7 @@ const at = (local: string) => Date.parse(`${local.replace(' ', 'T')}:00-04:00`);
 const event = (name: string, local: string, own: SiteEvent['own'] = {}): SiteEvent => ({ name, at: at(local), device: 'a', url: SK, own });
 const stats = numbersOf(
   [event('$mp_web_page_view', '2026-10-11 09:00'), event('leave', '2026-10-11 09:02', { load: 'l', seconds: 95, scroll: 40, taps: 1 })],
+  [{ at: at('2026-10-11 08:00'), assistant: 'claude', url: `${SK}longest-home-win-streaks/` }],
   '$mp_web_page_view', { date: '2026-10-11', hour: 11, minute: 38, tz: 'America/New_York' }, 'cfb-streak-king',
   { shares: null, redditLinks: null, measures: null, redditLandings: [] }, new Date('2026-10-11T15:38:00Z'),
 );
@@ -27,5 +28,21 @@ describe('the numbers screen\'s days', () => {
     expect(html).toContain('class="days"');
     expect(html).not.toContain('the median visit');
     expect(html).not.toContain('NaN');
+  });
+});
+
+describe('the pages assistants read', () => {
+  it('lists them under the AI assistants, with no visitors column', () => {
+    const html = render(stats);
+    expect(html).toContain('<h2>Read by AI</h2>');
+    expect(html.indexOf('Read by AI')).toBeGreaterThan(html.indexOf('AI assistants'));
+    expect(html).toMatch(/Claude<\/span>\s*<span class="n">1<\/span>\s*<span class="v"><\/span>\s*<span class="w">1<\/span>/);
+  });
+
+  it('draws no list from a worker older than the page, or on a filter whose site reports none', () => {
+    const { aiReads: _, ...older } = stats;
+    expect(render(older as Stats)).not.toContain('Read by AI');
+    expect(render({ ...stats, aiReads: null })).not.toContain('Read by AI');
+    expect(render({ ...stats, aiReads: [] })).toContain('no pages read this week');
   });
 });

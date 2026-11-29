@@ -12,7 +12,10 @@ week's visitors seen on two or more of its days), the top
 referrers and pages, the apps Streak King links were shared in (the share
 worker's link previews, whose clicks arrive with no referrer and read as
 direct), the pageviews AI assistants sent (by `utm_source`, which ChatGPT and
-Perplexity add in place of a referrer, else by the referring domain), and
+Perplexity add in place of a referrer, else by the referring domain), the
+pages an assistant read to answer someone (the share workers' `ai fetch`,
+counted from the export's days, so the filter cuts them and they cost no
+call; a fetch is a server's, so it adds no visitor and no view), and
 Reddit: its referred views, and the Streak King links Reddit fetched this
 week, each a lead to look up there (Reddit's crawler fetching a link post's
 URL, or an `&amp;`-escaped fetch of a link in a post's or comment's text).

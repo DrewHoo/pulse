@@ -2,11 +2,11 @@ import { groupBy, uniq } from 'es-toolkit';
 import { countedVisits, countsOf } from './landings';
 import { sourceName } from './names';
 import {
-  aiName, INTERNAL, outsideName, pageName, pathUrl, rank, sportName,
-  type PathKey, type Returning, type Row, type Stats,
+  AI_READS_REPORTED, aiFetcherName, aiName, INTERNAL, outsideName, pageName, pathUrl, rank, sportName,
+  type PathKey, type Returning, type Row, type ShareRow, type Stats,
 } from './shape';
 import { addDays, localHours, type LocalNow } from './time';
-import type { SiteEvent } from './visitors';
+import type { AiFetch, SiteEvent } from './visitors';
 
 // The numbers screen, counted from the raw export's days (the same cached
 // days the visitors screen reads), so a filter costs no Mixpanel call. Until
@@ -71,11 +71,30 @@ function returningOf(views: View[], today: string): Returning {
 }
 
 /**
- * The numbers screen's answer from browsers' events reaching WEEK_HOURS back,
- * cut to the filter's pages, with what the Query API answered beside it.
+ * The pages each assistant fetched for someone, today and over the week, most
+ * this week first. A fetch is a server's request with no browser behind it,
+ * so the rows have no visitors.
+ */
+function readsOf(fetches: AiFetch[], now: LocalNow, url: string | null): ShareRow[] {
+  const weekStart = addDays(now.date, -6);
+  const local = localHours(now.tz);
+  const dated = fetches
+    .filter((f) => !url || f.url.includes(url))
+    .map((f) => ({ name: aiFetcherName(f.assistant), date: local(f.at).date }))
+    .filter((f) => f.date >= weekStart && f.date <= now.date);
+  return Object.entries(groupBy(dated, (f) => f.name))
+    .map(([name, ofName]) => ({ name, today: ofName.filter((f) => f.date === now.date).length, week: ofName.length }))
+    .sort((a, b) => b.week - a.week || b.today - a.today || a.name.localeCompare(b.name));
+}
+
+/**
+ * The numbers screen's answer from browsers' events reaching WEEK_HOURS back
+ * and the assistants' fetches in the same days, cut to the filter's pages,
+ * with what the Query API answered beside it.
  */
 export function numbersOf(
-  events: SiteEvent[], pageview: string, now: LocalNow, path: PathKey, fromQueries: FromQueries, fetchedAt: Date = new Date(),
+  events: SiteEvent[], fetches: AiFetch[], pageview: string, now: LocalNow, path: PathKey, fromQueries: FromQueries,
+  fetchedAt: Date = new Date(),
 ): Stats {
   const url = pathUrl(path);
   const weekStart = addDays(now.date, -6);
@@ -130,6 +149,7 @@ export function numbersOf(
     pages: rank(rows((e) => pageName(pathOf(e.url), path))),
     shares: fromQueries.shares,
     ai: rank(rows(assistantName)),
+    aiReads: AI_READS_REPORTED.includes(path) ? readsOf(fetches, now, url) : null,
     reddit: { views: redditRow ?? { name: 'reddit', today: 0, visitors: 0, week: 0 }, links: fromQueries.redditLinks },
     returning: returningOf(views, now.date),
     sports: path === 'puttingupnumbers' ? rank(rows((e) => sportName(e.sport ?? 'undefined'))) : [],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aiName, BOT_AGENT, BOT_ID, DREW_CITY, DREW_DEVICES, outsideName, pageName, previewsOf, REAL_JQL, realWhere, redditLink,
+  aiFetcherName, aiName, BOT_AGENT, BOT_ID, DREW_CITY, DREW_DEVICES, outsideName, pageName, previewsOf, REAL_JQL, realWhere, redditLink,
   siteName, type Series,
 } from './shape';
 import { addDays, localMidnight, localNow } from './time';
@@ -66,6 +66,11 @@ describe('aiName', () => {
     expect(aiName('copilot.microsoft.com')).toBe('Copilot');
     expect(aiName('google.com')).toBe('');
     expect(aiName('undefined')).toBe('');
+  });
+
+  it('names a fetching assistant as the list of visits names it, and keeps a name it doesn\'t know', () => {
+    expect(['chatgpt', 'claude', 'perplexity', 'mistral', 'gemini', 'meta', 'duckduckgo', 'newbot'].map(aiFetcherName))
+      .toEqual(['ChatGPT', 'Claude', 'Perplexity', 'Le Chat', 'Gemini', 'Meta AI', 'Duck.ai', 'newbot']);
   });
 });
 

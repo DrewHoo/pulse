@@ -90,16 +90,45 @@ export function readEvent(e: ExportedEvent): SiteEvent | null {
 }
 
 /**
- * An export's body, a JSON object a line, as browsers' events. A call over
- * several days repeats rows (3.5 times over four days on 2026-11-17), so a
- * repeat of the same event, id and `$insert_id` is dropped.
+ * An assistant reading a page for someone: the share workers' `ai fetch`
+ * (cfb-streak-king's workers/share/ai.ts, the same file beside every site's
+ * worker). ChatGPT, Claude or Perplexity fetched the page because a person
+ * asked it something. It is a server's request, so it has no browser and is
+ * nobody's visit, and it is the only trace a citation leaves when no click
+ * follows. The events pass the export's real-user rules, as the link
+ * previews do, so the days hold them.
  */
-export function readExport(body: string): SiteEvent[] {
+export interface AiFetch { at: number; assistant: string; url: string }
+export const AI_FETCH_EVENT = 'ai fetch';
+
+export function readFetch(e: ExportedEvent): AiFetch | null {
+  const p = e.properties;
+  const at = number(p.time);
+  const assistant = text(p.assistant);
+  if (e.event !== AI_FETCH_EVENT || at === undefined || !assistant) return null;
+  return { at, assistant, url: text(p.url) ?? text(p.$current_url) ?? '' };
+}
+
+/** One export call's answer: browsers' events, and the assistants' fetches beside them. */
+export interface Exported { events: SiteEvent[]; fetches: AiFetch[] }
+
+/**
+ * An export's body, a JSON object a line. A call over several days repeats
+ * rows (3.5 times over four days on 2026-11-17), so a repeat of the same
+ * event, id and `$insert_id` is dropped.
+ */
+export function readExported(body: string): Exported {
   const lines = body.split('\n').filter((line) => line.trim() !== '');
   const exported = lines.map((line) => JSON.parse(line) as ExportedEvent);
   const once = uniqBy(exported, (e) => `${e.event}|${e.properties.distinct_id}|${e.properties.$insert_id}`);
-  return once.map(readEvent).filter((e): e is SiteEvent => e !== null);
+  return {
+    events: once.map(readEvent).filter((e): e is SiteEvent => e !== null),
+    fetches: once.map(readFetch).filter((f): f is AiFetch => f !== null),
+  };
 }
+
+/** An export's body as browsers' events alone. */
+export const readExport = (body: string): SiteEvent[] => readExported(body).events;
 
 /**
  * The UTC days an answer at `now` needs to reach `hours` back, oldest first.

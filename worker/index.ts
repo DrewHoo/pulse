@@ -50,7 +50,7 @@ import { landingsOf } from './landings';
 import { numbersOf, WEEK_HOURS } from './numbers';
 import { addDays, localNow, offsetMs, type LocalNow } from './time';
 import { isSpan, type Span } from './spans';
-import { exportDays, landingsFrom, readExport, spanHours, visitorsOf, type SiteEvent } from './visitors';
+import { exportDays, landingsFrom, readExported, spanHours, visitorsOf, type Exported } from './visitors';
 
 export interface Env extends AlertEnv {
   MIXPANEL_SERVICE_ACCOUNT?: string; // secret: "<username>:<secret>" of a Mixpanel service account
@@ -70,7 +70,7 @@ const PREVIEWS_RETRY = 1800;
 const MEASURES_SECONDS = 21_600;
 const MEASURES_RETRY = 1800;
 const EXPORT_AT_ONCE = 2;
-const RAW_VERSION = 7; // bump with any change to what is fetched, so a stale cached group is skipped
+const RAW_VERSION = 8; // bump with any change to what is fetched, so a stale cached group is skipped
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
@@ -164,16 +164,17 @@ async function fetchMeasures(c: Client, today: string, url: string): Promise<Mea
   return (answer[0] ?? {}) as MeasureDays; // no events in the window: an empty list
 }
 
-// One UTC day of browsers' events from the raw export, real users only: the
+// One UTC day of browsers' events from the raw export, real users only, and
+// the assistants' fetches the same call returns (visitors.ts, AiFetch): the
 // export's `where` takes the same expression the segmentation calls do. The
 // alert's check asks for two days in the hour after UTC midnight, to spend one
 // call where the screens' day a call would spend two.
-async function fetchDay(c: Client, date: string, to = date): Promise<SiteEvent[]> {
+async function fetchDay(c: Client, date: string, to = date): Promise<Exported> {
   const { env } = c;
   const url = new URL(`${env.MIXPANEL_EXPORT}/api/2.0/export`);
   const params = { project_id: env.MIXPANEL_PROJECT_ID, from_date: date, to_date: to, where: realWhere, time_in_ms: 'true' };
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  return readExport(await (await ask(c, 'export', url, {}, 'text/plain')).text());
+  return readExported(await (await ask(c, 'export', url, {}, 'text/plain')).text());
 }
 
 // The link previews, every site's: a preview isn't a pageview, so no filter
@@ -282,7 +283,8 @@ async function eventsByDay(ctx: ExecutionContext, env: Env, days: string[]) {
     () => fetchDay(client, date), { limit: 'export' },
   )));
   return {
-    events: groups.flatMap((g) => g.value),
+    events: groups.flatMap((g) => g.value.events),
+    fetches: groups.flatMap((g) => g.value.fetches),
     staleSince: oldestStale(groups),
     cache: days.map((date, i) => `${date}=${cacheState(groups[i]!)}`).join(' '),
   };
@@ -313,7 +315,7 @@ const stats: Route = async (url, env, ctx) => {
     const previewRows = previews?.value ? previewsOf(previews.value, now.date) : null;
     const measureDays = measured?.value ?? null;
     const fromReddit = landingsFrom('reddit', days.events, env.PAGEVIEW_EVENT, at);
-    const numbers = numbersOf(days.events, env.PAGEVIEW_EVENT, now, pathKey, {
+    const numbers = numbersOf(days.events, days.fetches, env.PAGEVIEW_EVENT, now, pathKey, {
       shares: previewRows?.shares ?? null,
       redditLinks: previewRows?.redditLinks ?? null,
       measures: measureDays && measures(measureDays, now.date),
@@ -384,7 +386,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     if (!env.MIXPANEL_SERVICE_ACCOUNT) return;
     const client: Client = { env, run: pool(1), limited: false };
-    const load: Load = (from, to) => fetchDay(client, from, to);
+    const load: Load = async (from, to) => (await fetchDay(client, from, to)).events;
     console.log(`alert check: ${await check(env, load)}`);
   },
 } satisfies ExportedHandler<Env>;

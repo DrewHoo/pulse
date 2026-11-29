@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { numbersOf, type FromQueries } from './numbers';
-import type { SiteEvent } from './visitors';
+import type { PathKey } from './shape';
+import type { AiFetch, SiteEvent } from './visitors';
 
 const PAGEVIEW = '$mp_web_page_view';
 const SK = 'https://drewhoover.com/cfb-streak-king/';
@@ -13,8 +14,8 @@ function view(device: string, local: string, url = SK, more: Partial<SiteEvent> 
   return { name: PAGEVIEW, at: Date.parse(`${local.replace(' ', 'T')}:00-04:00`), device, url, own: {}, ...more };
 }
 
-const numbers = (events: SiteEvent[], path: Parameters<typeof numbersOf>[3] = 'cfb-streak-king', now = NOW) =>
-  numbersOf(events, PAGEVIEW, now, path, NONE, AT);
+const numbers = (events: SiteEvent[], path: PathKey = 'cfb-streak-king', now = NOW, fetches: AiFetch[] = []) =>
+  numbersOf(events, fetches, PAGEVIEW, now, path, NONE, AT);
 
 describe('the numbers, counted from the export', () => {
   const events = [
@@ -149,5 +150,41 @@ describe('Putting Up Numbers', () => {
       { name: 'NFL', today: 0, visitors: 0, week: 1 },
     ]);
     expect(numbers(events, 'all').sports).toEqual([]);
+  });
+});
+
+describe('the pages assistants read', () => {
+  const read = (assistant: string, local: string, url = `${SK}longest-home-win-streaks/`): AiFetch =>
+    ({ assistant, at: Date.parse(`${local.replace(' ', 'T')}:00-04:00`), url });
+  const fetches = [
+    read('chatgpt', '2026-10-11 09:00'), read('chatgpt', '2026-10-10 20:00'), read('chatgpt', '2026-10-06 08:00'),
+    read('claude', '2026-10-11 10:00'), read('claude', '2026-10-11 10:01', `${SK}team/alabama/`),
+    read('duckduckgo', '2026-10-09 12:00'),
+    read('perplexity', '2026-10-11 09:00', 'https://puttingupnumbers.com/nfl/'), // another site
+    read('claude', '2026-10-04 12:00'), // the day before the week
+  ];
+
+  it('counts each assistant\'s fetches today and this week, under the name its visits go by', () => {
+    expect(numbers([], 'cfb-streak-king', NOW, fetches).aiReads).toEqual([
+      { name: 'ChatGPT', today: 1, week: 3 },
+      { name: 'Claude', today: 2, week: 2 },
+      { name: 'Duck.ai', today: 0, week: 1 },
+    ]);
+  });
+
+  it('cuts them to the filter\'s pages, and all holds every site\'s', () => {
+    expect(numbers([], 'puttingupnumbers', NOW, fetches).aiReads).toEqual([{ name: 'Perplexity', today: 1, week: 1 }]);
+    expect(numbers([], 'all', NOW, fetches).aiReads).toHaveLength(4);
+    expect(numbers([], 'hostile-territory', NOW, fetches).aiReads).toEqual([]);
+  });
+
+  it('is no list on a filter whose site has no share worker to report one', () => {
+    expect(numbers([], 'blog', NOW, fetches).aiReads).toBeNull();
+    expect(numbers([], 'breathing-index', NOW, fetches).aiReads).toBeNull();
+  });
+
+  it('adds no visitor and no view: a fetch is a server\'s', () => {
+    const s = numbers([view('a', '2026-10-11 09:05')], 'cfb-streak-king', NOW, fetches);
+    expect([s.totals.today, s.totals.todayVisitors, s.ai]).toEqual([1, 1, []]);
   });
 });

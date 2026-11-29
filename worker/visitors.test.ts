@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  exportDays, landingsFrom, spanHours, readEvent, readExport, visitOf, visitorsOf, EVENTS_KEPT, LANDING_DAYS, type ExportedEvent, type SiteEvent,
+  exportDays, landingsFrom, spanHours, readEvent, readExport, readExported, readFetch, visitOf, visitorsOf, EVENTS_KEPT, LANDING_DAYS, type ExportedEvent, type SiteEvent,
 } from './visitors';
 
 const VIEW = '$mp_web_page_view';
@@ -38,6 +38,19 @@ describe('reading the export', () => {
     const other = JSON.stringify(exported({ time: 2, distinct_id: '$device:a', $device_id: 'a', $insert_id: 'y' }));
     expect(readExport(`${line}\n${line}\n${other}\n`)).toHaveLength(2);
     expect(readExport('')).toEqual([]);
+  });
+
+  it('reads an assistant\'s fetch beside the browsers\' events, and as nobody\'s visit', () => {
+    const fetched = exported({ time: 5, distinct_id: 'ai:claude', $insert_id: 'f', assistant: 'claude', url: `${HT}/coach/nick-saban/`, site: 'hostile-territory' }, 'ai fetch');
+    const seen = exported({ time: 6, distinct_id: '$device:a', $device_id: 'a', $insert_id: 'x' });
+    const preview = exported({ time: 7, distinct_id: 'unfurl:imessage', $insert_id: 'p', url: `${HT}/` }, 'share unfurl');
+    const lines = [fetched, fetched, seen, preview].map((e) => JSON.stringify(e)).join('\n');
+    expect(readEvent(fetched)).toBeNull();
+    expect(readFetch(seen)).toBeNull();
+    expect(readFetch(preview)).toBeNull();
+    const day = readExported(lines);
+    expect(day.fetches).toEqual([{ at: 5, assistant: 'claude', url: `${HT}/coach/nick-saban/` }]);
+    expect(day.events).toHaveLength(1);
   });
 
   it('asks for the UTC days from two days before the longest day through today', () => {

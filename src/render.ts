@@ -118,6 +118,26 @@ function shares(rows: ShareRow[] | null): string {
   </section>`;
 }
 
+// Pages an assistant fetched to answer someone (the share workers' `ai fetch`),
+// under the AI assistants list: that one counts the visits an assistant sent,
+// this one the pages it read, most of which no visit follows. No visitors
+// column, as with a link preview: a fetch is a server's, not a person's.
+function aiReads(rows: ShareRow[]): string {
+  const peak = Math.max(1, ...rows.map((r) => r.week));
+  const body = rows.length === 0 ? `<div class="empty">no pages read this week</div>` : rows.map((r) => `
+    <div class="row">
+      <span class="name"><i class="bar" style="width:${Math.round((r.week / peak) * 100)}%"></i>${esc(r.name)}</span>
+      <span class="n">${fmt(r.today)}</span>
+      <span class="v"></span>
+      <span class="w">${fmt(r.week)}</span>
+    </div>`).join('');
+  return `<section class="list">
+    <header><h2>Read by AI</h2><span class="n">today</span><span class="v"></span><span class="w">7d</span></header>
+    ${body}
+    <p class="foot">Pages an assistant fetched to answer someone. A visit follows only if they tap the citation.</p>
+  </section>`;
+}
+
 // The link previews come from the Query API apart from the rest of the screen.
 const NO_ANSWER = "Mixpanel didn't answer; trying again in half an hour";
 
@@ -282,6 +302,7 @@ export function render(s: Stats, note = '', path: PathKey = s.path, alert = ''):
   <div class="lists">
     ${list('Referrers', s.referrers)}
     ${list('AI assistants', s.ai ?? [], 'no AI referrals this week', 'By utm_source, else referrer. ChatGPT and Perplexity tag their links and send no referrer.')}
+    ${s.aiReads ? aiReads(s.aiReads) : ''}
     ${path === 'puttingupnumbers' ? list('Sports', s.sports ?? [], 'nothing this week') : ''}
     ${list('Pages', s.pages)}
     ${shares(s.shares)}

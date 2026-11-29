@@ -24,7 +24,8 @@ export interface Returning {
 
 export interface Row { name: string; today: number; visitors: number; week: number }
 
-// A link preview is a bot fetching a shared link, so it has no visitors.
+// A link preview is a bot fetching a shared link, so it has no visitors. An
+// assistant's fetch of a page (aiReads) is counted the same way.
 export interface ShareRow { name: string; today: number; week: number }
 
 // A link that may have gone up on Reddit: Reddit's fetches of one URL that
@@ -64,6 +65,7 @@ export interface Stats {
   pages: Row[];
   shares: ShareRow[] | null; // null when the Query API didn't answer
   ai: Row[];
+  aiReads: ShareRow[] | null; // pages assistants fetched for someone; null on a filter whose site reports none
   reddit: { views: Row; links: RedditRow[] | null }; // views: every reddit-referred pageview as one row; links null as shares
   returning: Returning;
   sports: Row[]; // Putting Up Numbers' sections by sport; empty on any other filter
@@ -215,6 +217,16 @@ const AI_SOURCES: [RegExp, string][] = [
 ];
 export const aiName = (segment: string): string =>
   AI_SOURCES.find(([re]) => re.test(segment.toLowerCase()))?.[1] ?? '';
+
+// An assistant as the share workers' `ai fetch` names it (`assistant`), under
+// the name the AI assistants list gives the same product; one the list
+// doesn't know keeps the worker's name.
+const AI_FETCHERS: Record<string, string> = { meta: 'Meta AI', duckduckgo: 'Duck.ai' };
+export const aiFetcherName = (assistant: string): string => AI_FETCHERS[assistant] ?? (aiName(assistant) || assistant);
+
+// The filters whose sites have a share worker to report an assistant's fetch.
+// Breathing Index and the blog have none, so their screens don't draw the list.
+export const AI_READS_REPORTED: readonly PathKey[] = ['puttingupnumbers', 'cfb-streak-king', 'hostile-territory', 'all'];
 
 // Reddit leaves two marks on the share worker's fetches (see the cfb-streak-king
 // memory notes): its own crawler (agent reddit) fetches a link post's URL on
