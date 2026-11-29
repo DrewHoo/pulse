@@ -324,6 +324,10 @@ describe('the visitors screen', () => {
     ));
     expect((await res.json() as Visitors).span).toBe('week');
     expect(exports()).toHaveLength(exportDays(new Date(), spanHours('week')).length);
+    const day = await settled(await worker.fetch(
+      new Request('https://drewhoover.com/pulse/api/visitors?span=24h', { headers: { authorization: 'Bearer test-token' } }), env, ctx,
+    ));
+    expect((await day.json() as Visitors).span).toBe('24h');
     const bad = await worker.fetch(
       new Request('https://drewhoover.com/pulse/api/visitors?span=month', { headers: { authorization: 'Bearer test-token' } }), env, ctx,
     );

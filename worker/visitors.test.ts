@@ -55,6 +55,8 @@ describe('reading the export', () => {
 
   it('asks for the UTC days from two days before the longest day through today', () => {
     expect(exportDays(new Date('2026-11-17T14:40:00Z'), spanHours('today'))).toEqual(['2026-11-14', '2026-11-15', '2026-11-16', '2026-11-17']);
+    // the last 24 hours: the 24 before them and the two days "new" looks back, the same days as today's
+    expect(exportDays(new Date('2026-11-17T14:40:00Z'), spanHours('24h'))).toEqual(['2026-11-14', '2026-11-15', '2026-11-16', '2026-11-17']);
     // the week view: seven days, the week before them, and the hour a clock change adds
     expect(exportDays(new Date('2026-11-17T14:40:00Z'), spanHours('week'))).toEqual([
       '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08', '2026-11-09', '2026-11-10',
@@ -301,6 +303,31 @@ describe('the week', () => {
       ['direct', 2, 1, false],
       ['reddit', 1, 0, false],
     ]);
+  });
+
+  // NOW is Tuesday 9:40 am, so the last 24 hours reach back to Monday 9:40 am, past midnight
+  it('lists the visitors of the last 24 hours, yesterday\'s among them', () => {
+    const events = [arrive('a', 1), arrive('b', 23.5), arrive('c', 24.5)];
+    const answer = visitorsOf(events, [], VIEW, TZ, '24h', NOW);
+    expect(answer.span).toBe('24h');
+    expect(answer.visitors.map((v) => v.id)).toEqual(['a', 'b']);
+    expect(visitorsOf(events, [], VIEW, TZ, 'today', NOW).visitors.map((v) => v.id)).toEqual(['a']);
+  });
+
+  it('compares each arrival of the last 24 hours with the 24 before, and calls one new when the two days before had none', () => {
+    const events = [arrive('a', 1), arrive('b', 20), arrive('c', 30), arrive('d', 2, reddit)];
+    const rows = (more: SiteEvent[] = []) =>
+      visitorsOf([...events, ...more], [], VIEW, TZ, '24h', NOW).arrivals.map((a) => [a.source, a.visitors, a.earlier, a.isNew]);
+    expect(rows()).toEqual([['direct', 2, 1, false], ['reddit', 1, 0, true]]);
+    expect(rows([arrive('e', 80, reddit)])).toEqual([['direct', 2, 1, false], ['reddit', 1, 0, true]]); // more than two days before
+    expect(rows([arrive('e', 60, reddit)])).toEqual([['direct', 2, 1, false], ['reddit', 1, 0, false]]);
+  });
+
+  it('counts an assistant\'s fetches of the last 24 hours beside the 24 before', () => {
+    const fetched = (hoursAgo: number): AiFetch =>
+      ({ at: NOW.getTime() - hoursAgo * 3_600_000, assistant: 'chatgpt', url: `${HT}/`, site: 'hostile-territory' });
+    const { reads } = visitorsOf([], [fetched(1), fetched(23), fetched(30)], VIEW, TZ, '24h', NOW);
+    expect(reads.map((r) => [r.assistant, r.fetches, r.earlier])).toEqual([['ChatGPT', 2, 1]]);
   });
 });
 

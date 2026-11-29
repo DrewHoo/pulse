@@ -16,7 +16,7 @@ import { fetchEnded, fetchingIcon, fetchStarted } from './fetching';
 //
 // The page has three screens, the numbers, the visitors (?v=visitors) and the
 // landings (?v=landings), and polls only the one it shows. The numbers
-// screen's path picker (?p=), the visitors screen's span (?span=week) and its
+// screen's path picker (?p=), the visitors screen's span (?span=24h, ?span=week) and its
 // opened card (?d=), and the landings screen's site (?site=) and sort (?sort=)
 // ride in the URL the same way, and localStorage remembers the screen, the
 // path and the span for a bookmark without them.

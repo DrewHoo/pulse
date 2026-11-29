@@ -6,7 +6,7 @@ import { SPANS, type Span } from './spans';
 import { addDays, localMidnight } from './time';
 
 // The visitors screen: who was here since midnight in the project's timezone,
-// or over the last seven days, and what each of them did, shaped from Mixpanel's raw export. specs/visitors.spec.md holds
+// in the last 24 hours or over the last seven days, and what each of them did, shaped from Mixpanel's raw export. specs/visitors.spec.md holds
 // the rules, in "The words" and "What a visit's summary holds".
 //
 // Everything here reads event names and property names. Nothing names a site,
@@ -550,15 +550,17 @@ export const spanHours = (span: Span) => {
 /**
  * Browsers' events and the assistants' fetches beside them, from
  * exportDays(now, spanHours(span)), as the screen's answer. A visitor is listed with the visits that have a page view since the
- * span's first midnight in `tz`, which is how the numbers screen counts a
- * day's visitors, so the two screens say the same number. A visit that began
- * before that midnight and viewed a page after it is listed whole.
+ * span's start: its first midnight in `tz`, which is how the numbers screen
+ * counts a day's visitors, so the two screens say the same number, or for the
+ * last 24 hours, 24 hours before `now`. A visit that began before the start
+ * and viewed a page after it is listed whole.
  */
 export function visitorsOf(
   events: SiteEvent[], fetches: AiFetch[], pageview: string, tz: string, span: Span, now: Date = new Date(),
 ): Visitors {
   const to = now.getTime();
-  const from = localMidnight(tz, now, SPANS[span].days - 1);
+  const { days, fromMidnight } = SPANS[span];
+  const from = fromMidnight ? localMidnight(tz, now, days - 1) : to - days * DAY_MS;
   const browsers = visitsByBrowser(events, pageview);
   const visitors = browsers.flatMap(({ events: ofBrowser, visits }) => {
     const inWindow = visits.filter((visit) => visit.some((e) => e.name === pageview && e.at >= from)).reverse();

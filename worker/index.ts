@@ -5,7 +5,7 @@
 //
 //   GET /pulse/api/stats     bearer token (or ?k=), the numbers screen's JSON
 //   GET /pulse/api/visitors  bearer token (or ?k=), the visitors screen's JSON,
-//                            since midnight or ?span=week
+//                            since midnight, ?span=24h or ?span=week
 //   GET /pulse/api/landings  bearer token (or ?k=), the landings screen's JSON,
 //                            the last seven days
 //   GET /pulse/api/alerts    bearer token (or ?k=), the alert as it stands, and

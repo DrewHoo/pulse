@@ -9,7 +9,7 @@ import type { Arrival, EventTotal, Landing, PageRead, PageSeen, Read, Span, Visi
 
 /** What the reader has picked on the screen. main.ts holds it and wires the taps. */
 export interface VisitorsView {
-  span: Span;                    // since midnight, or the last seven days
+  span: Span;                    // since midnight, the last 24 hours, or the last seven days
   cards: number;                 // how many cards show, raised by "show more"
   site: string | null;           // the lit chip's site, or every site
   landing: LandingPicked | null; // the arrivals' landing page the cards are narrowed to
@@ -37,6 +37,7 @@ export function clock(at: number, seconds = false): string {
 // The span's words: the picker's, the count's and the arrivals' column.
 const SPAN_WORDS: Record<Span, { picker: string; nobody: string; earlier: string; foot: string }> = {
   today: { picker: 'since midnight', nobody: 'since midnight', earlier: 'yday', foot: 'yday is the same hours yesterday; new has no arrival in the two days before' },
+  '24h': { picker: '24 hrs', nobody: 'in 24 hours', earlier: 'prev 24h', foot: 'prev 24h is the 24 hours before; new has no arrival in the two days before those' },
   week: { picker: '7 days', nobody: 'in 7 days', earlier: 'prev wk', foot: 'prev wk is the same hours the week before; new has none in that week' },
 };
 
