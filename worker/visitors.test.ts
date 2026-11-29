@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  exportDays, landingsFrom, spanHours, readEvent, readExport, readExported, readFetch, visitOf, visitorsOf, EVENTS_KEPT, LANDING_DAYS, type ExportedEvent, type SiteEvent,
+  exportDays, landingsFrom, spanHours, readEvent, readExport, readExported, readFetch, visitOf, visitorsOf, EVENTS_KEPT, LANDING_DAYS, type AiFetch, type ExportedEvent, type SiteEvent,
 } from './visitors';
 
 const VIEW = '$mp_web_page_view';
@@ -49,7 +49,7 @@ describe('reading the export', () => {
     expect(readFetch(seen)).toBeNull();
     expect(readFetch(preview)).toBeNull();
     const day = readExported(lines);
-    expect(day.fetches).toEqual([{ at: 5, assistant: 'claude', url: `${HT}/coach/nick-saban/` }]);
+    expect(day.fetches).toEqual([{ at: 5, assistant: 'claude', url: `${HT}/coach/nick-saban/`, site: 'hostile-territory', sport: undefined }]);
     expect(day.events).toHaveLength(1);
   });
 
@@ -191,7 +191,7 @@ describe('visitors', () => {
 
   it('lists each browser once, the latest event first, and never mixes two browsers\' events', () => {
     const events = [visit('a', 50), visit('b', 40), visit('a', 30), visit('b', 20, {}, '/coach/ryan-day/'), visit('c', 600)];
-    const { visitors } = visitorsOf(events, VIEW, TZ, 'today', NOW);
+    const { visitors } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
     expect(visitors.map((v) => v.id)).toEqual(['b', 'a']); // c left at 11:40 pm yesterday
     expect(visitors[0]!.visits[0]!.pages.map((p) => p.page)).toEqual(['/', '/coach/ryan-day']);
     expect(visitors[1]!.visits[0]!.views).toBe(2);
@@ -199,14 +199,14 @@ describe('visitors', () => {
 
   it('splits a browser\'s events into visits at a gap of thirty minutes, latest first', () => {
     const events = [visit('a', 200), visit('a', 190), visit('a', 100), visit('a', 71), visit('a', 10)];
-    const { visitors } = visitorsOf(events, VIEW, TZ, 'today', NOW);
+    const { visitors } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
     expect(visitors[0]!.visits.map((v) => v.views)).toEqual([1, 2, 2]);
   });
 
   it('starts the list over at midnight', () => {
     const justAfter = new Date('2026-11-17T05:20:00Z'); // 12:20 am
     const events = [{ ...visit('a', 0), at: justAfter.getTime() - 60 * 60_000 }, { ...visit('b', 0), at: justAfter.getTime() - 10 * 60_000 }];
-    expect(visitorsOf(events, VIEW, TZ, 'today', justAfter).visitors.map((v) => v.id)).toEqual(['b']);
+    expect(visitorsOf(events, [], VIEW, TZ, 'today', justAfter).visitors.map((v) => v.id)).toEqual(['b']);
   });
 
   it('lists a visitor by a page view since midnight, as the numbers screen counts a day\'s visitors', () => {
@@ -217,7 +217,7 @@ describe('visitors', () => {
       at(40, 'a'), at(5, 'a', 'leave'), // viewed a page at 11:40 pm and closed the tab at 12:15 am: yesterday's visitor
       at(30, 'b'), at(10, 'b'),         // began at 11:50 pm and viewed a page at 12:10 am: today's, and the visit is listed whole
     ];
-    const { visitors } = visitorsOf(events, VIEW, TZ, 'today', justAfter);
+    const { visitors } = visitorsOf(events, [], VIEW, TZ, 'today', justAfter);
     expect(visitors.map((v) => [v.id, v.visits[0]!.views])).toEqual([['b', 2]]);
   });
 
@@ -225,14 +225,14 @@ describe('visitors', () => {
     const leave = (device: string, start: number): SiteEvent => ({ ...visit(device, start), name: 'leave', own: { load: 'x', seconds: 33 } });
     // a's tab reports again four hours on; the crawler sends a leave and never a page view
     const events = [visit('a', 300), leave('a', 299), leave('a', 60), leave('crawler', 20)];
-    const { visitors, arrivals } = visitorsOf(events, VIEW, TZ, 'today', NOW);
+    const { visitors, arrivals } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
     expect(visitors.map((v) => [v.id, v.visits.length, v.visits[0]!.eventCount])).toEqual([['a', 1, 2]]);
     expect(arrivals.map((a) => a.visitors)).toEqual([1]);
   });
 
   it('describes the browser by its latest event', () => {
     const facts = { city: 'Chicago', region: 'Illinois', country: 'US', deviceName: 'iPhone', browser: 'Mobile Safari', screenWidth: 390, screenHeight: 844, firstReferrer: 'https://www.google.com/' };
-    const [v] = visitorsOf([visit('a', 5, facts)], VIEW, TZ, 'today', NOW).visitors;
+    const [v] = visitorsOf([visit('a', 5, facts)], [], VIEW, TZ, 'today', NOW).visitors;
     expect([v!.place, v!.device, v!.browser, v!.screen, v!.firstSource]).toEqual(['Chicago, IL', 'iPhone', 'Mobile Safari', '390×844', 'google']);
   });
 });
@@ -248,7 +248,7 @@ describe('arrivals', () => {
       arrive('d', 25), arrive('e', 30, reddit), arrive('f', 31, reddit), // yesterday from midnight to 9:40 am
       arrive('g', 20), // yesterday, outside them
     ];
-    const { arrivals } = visitorsOf(events, VIEW, TZ, 'today', NOW);
+    const { arrivals } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
     expect(arrivals.map((a) => [a.source, a.site, a.visitors, a.earlier, a.isNew])).toEqual([
       ['direct', 'hostile territory', 2, 1, false],
       ['reddit', 'hostile territory', 1, 2, false],
@@ -260,7 +260,7 @@ describe('arrivals', () => {
       arrive('a', 1, reddit, '/coach/josh-heupel/'), arrive('b', 2, reddit), arrive('c', 3),
       arrive('d', 30, reddit), // reddit sent someone to / yesterday, to nobody's coach page
     ];
-    const { arrivals } = visitorsOf(events, VIEW, TZ, 'today', NOW);
+    const { arrivals } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
     const [fromReddit, direct] = [arrivals.find((a) => a.source === 'reddit')!, arrivals.find((a) => a.source === 'direct')!];
     expect(direct.isNew).toBe(true);
     expect(fromReddit.isNew).toBe(false);
@@ -270,7 +270,7 @@ describe('arrivals', () => {
   it('counts a visit where it started, not where it reaches', () => {
     // began at 11:40 pm yesterday and went past midnight: a card, not one of today's arrivals
     const events = [arrive('a', 10), arrive('a', 9.7), arrive('a', 9.4), arrive('a', 9.1), arrive('a', 8.8)];
-    const answer = visitorsOf(events, VIEW, TZ, 'today', NOW);
+    const answer = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
     expect(answer.visitors).toHaveLength(1);
     expect(answer.arrivals).toEqual([]);
   });
@@ -285,7 +285,7 @@ describe('the week', () => {
 
   it('lists the visitors since midnight six days ago', () => {
     const events = [arrive('a', 1), arrive('b', WEEK_STARTED - 0.5), arrive('c', WEEK_STARTED + 0.5)];
-    const answer = visitorsOf(events, VIEW, TZ, 'week', NOW);
+    const answer = visitorsOf(events, [], VIEW, TZ, 'week', NOW);
     expect(answer.span).toBe('week');
     expect(answer.visitors.map((v) => v.id)).toEqual(['a', 'b']);
   });
@@ -296,7 +296,7 @@ describe('the week', () => {
       arrive('d', 7 * 24 + 5), // direct, the week before
       arrive('e', 7 * 24 - 5, reddit), // reddit, before the week started but after the hours it's compared with
     ];
-    const { arrivals } = visitorsOf(events, VIEW, TZ, 'week', NOW);
+    const { arrivals } = visitorsOf(events, [], VIEW, TZ, 'week', NOW);
     expect(arrivals.map((a) => [a.source, a.visitors, a.earlier, a.isNew])).toEqual([
       ['direct', 2, 1, false],
       ['reddit', 1, 0, false],
@@ -336,5 +336,36 @@ describe('a source\'s landing pages over the week', () => {
   it('reaches seven days back and no further', () => {
     const events = [arrive('a', 24 * 8), arrive('b', 24 * 6)];
     expect(landingsFrom('reddit', events, VIEW, NOW).map((l) => l.visitors)).toEqual([1]);
+  });
+});
+
+describe('the pages assistants read', () => {
+  const SK = 'https://drewhoover.com/cfb-streak-king';
+  const read = (assistant: string, hoursAgo: number, url = `${HT}/coach/nick-saban/`, site = 'hostile-territory', sport?: string): AiFetch =>
+    ({ assistant, at: NOW.getTime() - hoursAgo * 3_600_000, url, site, sport });
+
+  it('counts the window\'s fetches by assistant and site, beside the same hours yesterday, with the pages under each', () => {
+    const fetches = [
+      read('chatgpt', 1), read('chatgpt', 2), read('chatgpt', 3, `${HT}/coach/kirby-smart/`),
+      read('claude', 1, `${SK}/longest-home-win-streaks/?t=alabama`, 'cfb-streak-king'),
+      read('perplexity', 2, 'https://puttingupnumbers.com/nfl/most-total-tds/', 'puttingupnumbers', 'nfl'),
+      read('chatgpt', 26), // yesterday from midnight to 9:40 am
+      read('claude', 20, `${SK}/`, 'cfb-streak-king'), // yesterday, outside them
+    ];
+    const { reads, visitors, arrivals } = visitorsOf([], fetches, VIEW, TZ, 'today', NOW);
+    expect(reads.map((r) => [r.assistant, r.site, r.fetches, r.earlier, r.isNew])).toEqual([
+      ['ChatGPT', 'hostile territory', 3, 1, false],
+      ['Claude', 'streak king', 1, 0, false],
+      ['Perplexity', 'PUN NFL', 1, 0, true],
+    ]);
+    expect(reads[0]!.pages.map((p) => [p.page, p.fetches, p.isNew])).toEqual([['/coach/nick-saban', 2, false], ['/coach/kirby-smart', 1, true]]);
+    expect(reads[1]!.pages[0]).toMatchObject({ page: '/longest-home-win-streaks', query: 't=alabama', fetches: 1, isNew: true });
+    // a fetch is a server's: nobody visited and nothing arrived
+    expect([visitors, arrivals]).toEqual([[], []]);
+  });
+
+  it('reads the week against the week before', () => {
+    const { reads } = visitorsOf([], [read('claude', 30), read('claude', 24 * 8)], VIEW, TZ, 'week', NOW);
+    expect(reads.map((r) => [r.assistant, r.fetches, r.earlier, r.isNew])).toEqual([['Claude', 1, 1, false]]);
   });
 });

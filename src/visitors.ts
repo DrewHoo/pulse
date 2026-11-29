@@ -1,7 +1,7 @@
 import { countBy, uniq } from 'es-toolkit';
 import { DIRECT } from '../worker/names';
 import { ago, duration, esc, topBar } from './render';
-import type { Arrival, EventTotal, Landing, PageSeen, Span, Visit, Visitor, Visitors } from './stats';
+import type { Arrival, EventTotal, Landing, PageRead, PageSeen, Read, Span, Visit, Visitor, Visitors } from './stats';
 
 // The visitors screen: the count, a chip a site, the arrivals, and a card a
 // visitor, latest first. The worker has done the shaping (worker/visitors.ts);
@@ -217,17 +217,41 @@ function arrivalRow(a: Arrival, index: number): string {
   </details>`;
 }
 
+// A row an assistant and site, under the arrivals: the pages it fetched to
+// answer someone. Nobody visited, so the count is pages and no card matches
+// it; a row opens to its pages, each a link to the page.
+function readRow(r: Read): string {
+  const page = (p: PageRead) => `
+    <a class="row landing" href="${esc(p.href)}" target="_blank" rel="noopener noreferrer">
+      <span class="name">${esc(p.page)}${p.query ? `<q>?${esc(p.query)}</q>` : ''}${isNew(p.isNew && !r.isNew)}</span><span class="n">${p.fetches}</span><span class="w"></span>
+    </a>`;
+  return `
+  <details class="arrival" data-key="read ${esc(r.assistant)} ${esc(r.site)}">
+    <summary class="row">
+      <span class="name"><span class="src">${esc(r.assistant)}</span> ${DOT} ${esc(r.site)}${isNew(r.isNew)}</span>
+      <span class="n">${r.fetches}</span><span class="w">${r.earlier}</span>
+    </summary>
+    ${r.pages.map(page).join('')}
+  </details>`;
+}
+
 function arrivals(s: Visitors): string {
-  if (s.arrivals.length === 0) return '';
+  const reads = s.reads ?? []; // a worker older than the page sends none
+  if (s.arrivals.length === 0 && reads.length === 0) return '';
   const words = SPAN_WORDS[s.span];
   const rows = s.arrivals.map(arrivalRow);
   const rest = rows.slice(ARRIVALS_SHOWN);
-  return `
-  <section class="list arrivals">
+  const arrived = rows.length === 0 ? '' : `
     <header><h2>Arrivals</h2><span class="n">vis</span><span class="w">${words.earlier}</span></header>
     ${rows.slice(0, ARRIVALS_SHOWN).join('')}
     ${rest.length === 0 ? '' : `<details data-key="arrivals rest"><summary class="more">${rest.length} more</summary>${rest.join('')}</details>`}
-    <p class="foot">Visits by where they came from and the site they landed on. ${words.foot}. A row opens to its landing pages.</p>
+    <p class="foot">Visits by where they came from and the site they landed on. ${words.foot}. A row opens to its landing pages.</p>`;
+  const read = reads.length === 0 ? '' : `
+    <header class="reads"><h2>Read by AI</h2><span class="n">pages</span><span class="w">${words.earlier}</span></header>
+    ${reads.map(readRow).join('')}
+    <p class="foot">Pages an assistant fetched to answer someone, by the site. Nobody visited, so no card below is one. A row opens to the pages.</p>`;
+  return `
+  <section class="list arrivals">${arrived}${read}
   </section>`;
 }
 

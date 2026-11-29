@@ -70,7 +70,7 @@ const PREVIEWS_RETRY = 1800;
 const MEASURES_SECONDS = 21_600;
 const MEASURES_RETRY = 1800;
 const EXPORT_AT_ONCE = 2;
-const RAW_VERSION = 8; // bump with any change to what is fetched, so a stale cached group is skipped
+const RAW_VERSION = 9; // bump with any change to what is fetched, so a stale cached group is skipped
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
@@ -338,7 +338,7 @@ const visitors: Route = async (url, env, ctx) => {
   try {
     const days = await eventsByDay(ctx, env, exportDays(at, spanHours(span)));
     return json(
-      { ...visitorsOf(days.events, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, span, at), staleSince: days.staleSince },
+      { ...visitorsOf(days.events, days.fetches, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, span, at), staleSince: days.staleSince },
       200, { 'x-pulse-cache': days.cache },
     );
   } catch (e) {

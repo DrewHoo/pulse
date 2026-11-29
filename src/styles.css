@@ -185,6 +185,8 @@ button.more { display: block; width: 100%; margin-top: 6px; padding: 10px; backg
 .arrival[open] > summary .name { white-space: normal; }
 .landing { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; padding-left: 14px; font-size: 12px; }
 .landing .n { color: var(--mute); font-weight: 400; }
+a.landing { color: inherit; text-decoration: none; }
+.arrivals header.reads { margin-top: 14px; }
 
 .people > h2 { font-size: 12px; padding: 0 2px 4px; border-bottom: 1px solid var(--line); }
 .narrowed {

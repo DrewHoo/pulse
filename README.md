@@ -85,7 +85,11 @@ the live address, every event name with its values, and the visit's events in
 order. Above the cards, Arrivals counts the span's visits by source and
 site, beside the same hours yesterday (`yday`) or the week before (`prev wk`),
 and marks a source or a landing page as new when the two days before, or the
-week before, had no arrival like it. The list shows 150 cards and a button for
+week before, had no arrival like it. Under Arrivals, Read by AI counts the
+pages an assistant fetched to answer someone (the share workers' `ai fetch`)
+by assistant and site the same way, and a row opens to the pages, each a link.
+A fetch is a server's request, so it is nobody's visit and no card is one.
+The list shows 150 cards and a button for
 150 more. From 1000px wide the screen is
 columns, and the opened visitor reads in a pane beside the list.
 

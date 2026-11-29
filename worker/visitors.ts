@@ -1,6 +1,7 @@
 import { groupBy, maxBy, sumBy, uniq, uniqBy } from 'es-toolkit';
 import { RESOLVE_SECONDS, SESSION_MINUTES } from './measures';
 import { addressOf, deviceName, placeName, sourceName, type Address } from './names';
+import { aiFetcherName } from './shape';
 import { SPANS, type Span } from './spans';
 import { addDays, localMidnight } from './time';
 
@@ -98,7 +99,7 @@ export function readEvent(e: ExportedEvent): SiteEvent | null {
  * follows. The events pass the export's real-user rules, as the link
  * previews do, so the days hold them.
  */
-export interface AiFetch { at: number; assistant: string; url: string }
+export interface AiFetch { at: number; assistant: string; url: string; site?: string; sport?: string }
 export const AI_FETCH_EVENT = 'ai fetch';
 
 export function readFetch(e: ExportedEvent): AiFetch | null {
@@ -106,7 +107,7 @@ export function readFetch(e: ExportedEvent): AiFetch | null {
   const at = number(p.time);
   const assistant = text(p.assistant);
   if (e.event !== AI_FETCH_EVENT || at === undefined || !assistant) return null;
-  return { at, assistant, url: text(p.url) ?? text(p.$current_url) ?? '' };
+  return { at, assistant, url: text(p.url) ?? text(p.$current_url) ?? '', site: text(p.site), sport: text(p.sport) };
 }
 
 /** One export call's answer: browsers' events, and the assistants' fetches beside them. */
@@ -244,12 +245,30 @@ export interface Arrival {
   landings: Landing[];
 }
 
+/** A page the window's fetches by one assistant read. */
+export interface PageRead extends Address { fetches: number; isNew: boolean }
+
+/**
+ * The window's fetches by one assistant of one site's pages: what Arrivals is
+ * for visits, for the pages an assistant read to answer someone (AiFetch).
+ * Nobody arrived, so it counts fetches, not visitors.
+ */
+export interface Read {
+  assistant: string;
+  site: string;
+  fetches: number;
+  earlier: number; // fetches in the same hours a span earlier
+  isNew: boolean;  // none like it in the span's newAfterDays before the window
+  pages: PageRead[];
+}
+
 export interface Visitors {
   v: 2;
   span: Span;
   fetchedAt: string;
   visitors: Visitor[]; // latest event first
   arrivals: Arrival[];
+  reads: Read[];
   staleSince?: string | null; // set by index.ts when a day's events are the last good copy
 }
 
@@ -485,6 +504,39 @@ function arrivalsOf(arrived: Arrived[], from: number, to: number, span: Span): A
   return arrivals.sort((a, b) => b.visitors - a.visitors || a.source.localeCompare(b.source) || a.site.localeCompare(b.site));
 }
 
+// The window's fetches by assistant and site, each beside the same hours a span
+// earlier, as arrivalsOf reads the visits.
+function readsOf(fetches: AiFetch[], from: number, to: number, span: Span): Read[] {
+  const { comparedDaysBack, newAfterDays } = SPANS[span];
+  const read = fetches.map((f) => ({ at: f.at, assistant: aiFetcherName(f.assistant), page: addressOf(f.url, f.site, f.sport) }));
+  type Fetched = (typeof read)[number];
+  const between = (start: number, end: number) => read.filter((f) => f.at >= start && f.at <= end);
+  const assistantAndSite = (f: Fetched) => `${f.assistant}\n${f.page.site}`;
+  const pageRead = (f: Fetched) => `${f.page.page}\n${f.page.query}`;
+  const back = comparedDaysBack * DAY_MS;
+  const earlier = groupBy(between(from - back, to - back), assistantAndSite);
+  const before = between(from - newAfterDays * DAY_MS, from - 1);
+  const seenBefore = new Set(before.map(assistantAndSite));
+  const readBefore = new Set(before.map((f) => `${assistantAndSite(f)}\n${pageRead(f)}`));
+
+  const reads = Object.entries(groupBy(between(from, to), assistantAndSite)).map(([key, group]): Read => {
+    const pages = Object.values(groupBy(group, pageRead)).map((ofPage): PageRead => ({
+      ...ofPage[0]!.page,
+      fetches: ofPage.length,
+      isNew: !readBefore.has(`${key}\n${pageRead(ofPage[0]!)}`),
+    }));
+    return {
+      assistant: group[0]!.assistant,
+      site: group[0]!.page.site,
+      fetches: group.length,
+      earlier: earlier[key]?.length ?? 0,
+      isNew: !seenBefore.has(key),
+      pages: pages.sort((a, b) => b.fetches - a.fetches || a.page.localeCompare(b.page)),
+    };
+  });
+  return reads.sort((a, b) => b.fetches - a.fetches || a.assistant.localeCompare(b.assistant) || a.site.localeCompare(b.site));
+}
+
 /**
  * The hours an answer for `span` reaches back: the window at its longest (a
  * day can be 25 hours, the night the clocks go back), the hours compared with
@@ -496,13 +548,15 @@ export const spanHours = (span: Span) => {
 };
 
 /**
- * Browsers' events, from exportDays(now, spanHours(span)), as the screen's
- * answer. A visitor is listed with the visits that have a page view since the
+ * Browsers' events and the assistants' fetches beside them, from
+ * exportDays(now, spanHours(span)), as the screen's answer. A visitor is listed with the visits that have a page view since the
  * span's first midnight in `tz`, which is how the numbers screen counts a
  * day's visitors, so the two screens say the same number. A visit that began
  * before that midnight and viewed a page after it is listed whole.
  */
-export function visitorsOf(events: SiteEvent[], pageview: string, tz: string, span: Span, now: Date = new Date()): Visitors {
+export function visitorsOf(
+  events: SiteEvent[], fetches: AiFetch[], pageview: string, tz: string, span: Span, now: Date = new Date(),
+): Visitors {
   const to = now.getTime();
   const from = localMidnight(tz, now, SPANS[span].days - 1);
   const browsers = visitsByBrowser(events, pageview);
@@ -516,6 +570,7 @@ export function visitorsOf(events: SiteEvent[], pageview: string, tz: string, sp
     fetchedAt: now.toISOString(),
     visitors: visitors.sort((a, b) => b.visits[0]!.end - a.visits[0]!.end),
     arrivals: arrivalsOf(arrivedOf(browsers, pageview), from, to, span),
+    reads: readsOf(fetches, from, to, span),
   };
 }
 
