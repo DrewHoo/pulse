@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiFetcherName, aiName, BOT_AGENT, BOT_ID, DREW_CITY, DREW_DEVICES, outsideName, pageName, previewsOf, REAL_JQL, realWhere, redditLink,
-  siteName, type Series,
+  SCRAPER_COUNTRIES, siteName, type Series,
 } from './shape';
 import { addDays, localMidnight, localNow } from './time';
 
@@ -115,7 +115,7 @@ describe('time', () => {
 describe('who counts', () => {
   // REAL_JQL run the way JQL runs it, with the lists as params
   const real = new Function('params', `${REAL_JQL}; return real;`)({
-    drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT,
+    drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT, scraperCountries: SCRAPER_COUNTRIES,
   }) as (e: { distinct_id: string; properties: Record<string, unknown> }) => boolean;
   const reader = { $os: 'iOS', $screen_width: 390, $screen_height: 844, $city: 'Chicago', user_agent: 'Mozilla/5.0 (iPhone)' };
   const ev = (properties: Record<string, unknown>, distinct_id = '$device:reader') => ({ distinct_id, properties });
@@ -139,11 +139,28 @@ describe('who counts', () => {
     expect(real(ev({ ...reader, $os: 'Mac OS X', $screen_width: 1440, $screen_height: 900, $city: 'Princeton' }))).toBe(false);
   });
 
+  it('drops the scrapers that passed until 2026-12-05, and keeps the readers beside them', () => {
+    const win = { ...reader, $os: 'Windows', $browser: 'Chrome' };
+    expect(real(ev({ ...win, $screen_width: 2560, $screen_height: 1600, $city: 'Tlaxcala City', mp_country_code: 'MX' }))).toBe(false);
+    expect(real(ev({ ...win, $screen_width: 1920, $screen_height: 1080, $city: undefined, mp_country_code: 'SG' }))).toBe(false);
+    expect(real(ev({ ...win, $screen_width: 1920, $screen_height: 1080, $city: 'Nanchang', mp_country_code: 'CN' }))).toBe(false);
+    expect(real(ev({ ...reader, $os: 'Linux', $screen_width: 1920, $screen_height: 1080, $city: 'Memphis' }))).toBe(false);
+    expect(real(ev({ ...reader, $os: 'Linux', $screen_width: 1280, $screen_height: 1280, $city: 'The Dalles' }))).toBe(false);
+    expect(real(ev({ ...reader, $os: 'Mac OS X', $screen_width: 1366, $screen_height: 1366 }))).toBe(false);
+    expect(real(ev({ ...reader, $browser: 'Mozilla', $referring_domain: 'm.facebook.com' }))).toBe(false);
+    // the same screens with a reader's country or system stay in
+    expect(real(ev({ ...win, $screen_width: 1920, $screen_height: 1080, mp_country_code: 'US' }))).toBe(true);
+    expect(real(ev({ ...reader, $os: 'Mac OS X', $screen_width: 2560, $screen_height: 1600 }))).toBe(true);
+    expect(real(ev({ ...reader, $referring_domain: 'm.facebook.com' }))).toBe(true);
+  });
+
   it('says the same rules to the segmentation API', () => {
     expect(realWhere).toMatch(/^not \(/);
     for (const id of DREW_DEVICES) expect(realWhere).toContain(id);
     expect(realWhere).toContain('properties["$os"] == "Mac OS X" and properties["$screen_width"] == 1440 and properties["$screen_height"] == 900');
     expect(realWhere).toContain('"headless" in lower(properties["user_agent"])');
+    expect(realWhere).toContain('properties["$os"] == "Windows" and properties["$screen_width"] == 2560 and properties["$screen_height"] == 1600');
+    expect(realWhere).toContain('properties["mp_country_code"] in ["SG","CN"]');
   });
 });
 

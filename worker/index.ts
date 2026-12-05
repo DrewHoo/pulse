@@ -41,7 +41,7 @@
 //   GET /pulse/api/stats?path=puttingupnumbers|cfb-streak-king|…|all   (default puttingupnumbers)
 
 import {
-  BOT_AGENT, BOT_ID, DEFAULT_PATH, DREW_CITY, DREW_DEVICES, isPathKey, pathUrl, previewsOf, realWhere, redditWhere,
+  BOT_AGENT, BOT_ID, DEFAULT_PATH, DREW_CITY, DREW_DEVICES, isPathKey, pathUrl, previewsOf, realWhere, redditWhere, SCRAPER_COUNTRIES,
   type PathKey, type Previews, type Series,
 } from './shape';
 import { ACTS, MEASURE_DAYS, MEASURES_JQL, measures, RESOLVE_SECONDS, SESSION_MINUTES, type MeasureDays } from './measures';
@@ -70,7 +70,7 @@ const PREVIEWS_RETRY = 1800;
 const MEASURES_SECONDS = 21_600;
 const MEASURES_RETRY = 1800;
 const EXPORT_AT_ONCE = 2;
-const RAW_VERSION = 9; // bump with any change to what is fetched, so a stale cached group is skipped
+const RAW_VERSION = 10; // bump with any change to what is fetched, so a stale cached group is skipped
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
@@ -155,7 +155,7 @@ async function fetchMeasures(c: Client, today: string, url: string): Promise<Mea
     params: JSON.stringify({
       from: addDays(today, -(MEASURE_DAYS - 1)), to: today, url, event: env.PAGEVIEW_EVENT, acts: ACTS,
       offset: offsetMs(env.MIXPANEL_TZ), sessionMs: SESSION_MINUTES * 60_000, resolveMs: RESOLVE_SECONDS * 1000,
-      drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT,
+      drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT, scraperCountries: SCRAPER_COUNTRIES,
     }),
   });
   const res = await ask(c, 'jql', `${env.MIXPANEL_API}/api/query/jql`, { method: 'POST', body });
