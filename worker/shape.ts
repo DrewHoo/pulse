@@ -140,6 +140,9 @@ export const siteName = (key: PathKey): string => {
 // - Windows at 2560x1600 (2026-12-05: Chrome 133 to 142 when 158 was current,
 //   a new country each visit, walking Streak King's sitemap in order);
 // - Windows at 1920x1080 in Singapore or China (2026-12-05: one PUN page, 0 to 6 s).
+// - Direct Windows Chrome on PUN at 1280x1200 or on Streak King at 1920x1080
+//   with the versions below (2026-12-17: 544 devices in a week, one view
+//   each, no taps). Other Chrome versions on that common screen had readers.
 // The Query API can't read a custom property (a filter on one matches
 // nothing), so the rules are written out here, once as a segmentation `where`
 // and once as JQL's test. A change to VisitorType in Mixpanel has to land here too.
@@ -150,6 +153,7 @@ export const DREW_DEVICES = [
 ];
 export const DREW_CITY = 'North Haven';
 export const SCRAPER_COUNTRIES = ['SG', 'CN'];
+const SCRAPER_CHROME = [133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 146, 150, 156];
 export const BOT_ID = ['bot', 'crawler'];
 export const BOT_AGENT = [
   'bot', 'crawl', 'spider', 'slurp', 'headless', 'externalagent', 'externalhit', 'lighthouse',
@@ -173,6 +177,9 @@ export const realWhere = `not (${[
   `(${prop('$os')} == "Linux" and ((${screen(1920, 1080)}) or (${screen(1280, 1280)})))`,
   `(${prop('$os')} == "Windows" and ${screen(2560, 1600)})`,
   `(${prop('$os')} == "Windows" and ${screen(1920, 1080)} and ${prop('mp_country_code')} in ${JSON.stringify(SCRAPER_COUNTRIES)})`,
+  `(${prop('$os')} == "Windows" and ${prop('$browser')} == "Chrome" and not defined(${prop('$referring_domain')}) and (` +
+    `(${screen(1280, 1200)} and "://puttingupnumbers.com/" in ${prop('$current_url')}) or ` +
+    `(${screen(1920, 1080)} and "://drewhoover.com/cfb-streak-king/" in ${prop('$current_url')} and ${prop('$browser_version')} in ${JSON.stringify(SCRAPER_CHROME)})))`,
 ].join(' or ')})`;
 
 // The same test for JQL, which gets the lists as params (index.ts).
@@ -189,6 +196,11 @@ export const REAL_JQL = `function real(e) {
   if (p.$os === 'Linux' && ((w === 1920 && h === 1080) || (w === 1280 && h === 1280))) return false;
   if (p.$os === 'Windows' && w === 2560 && h === 1600) return false;
   if (p.$os === 'Windows' && w === 1920 && h === 1080 && params.scraperCountries.indexOf(p.mp_country_code) >= 0) return false;
+  if (p.$os === 'Windows' && p.$browser === 'Chrome' && p.$referring_domain == null) {
+    var url = String(p.$current_url || '');
+    if (w === 1280 && h === 1200 && url.indexOf('://puttingupnumbers.com/') >= 0) return false;
+    if (w === 1920 && h === 1080 && url.indexOf('://drewhoover.com/cfb-streak-king/') >= 0 && ${JSON.stringify(SCRAPER_CHROME)}.indexOf(p.$browser_version) >= 0) return false;
+  }
   return true;
 }`;
 

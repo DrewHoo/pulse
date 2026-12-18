@@ -154,6 +154,18 @@ describe('who counts', () => {
     expect(real(ev({ ...reader, $referring_domain: 'm.facebook.com' }))).toBe(true);
   });
 
+  it('drops the direct Windows Chrome crawls only on their respective sites', () => {
+    const pun = { $os: 'Windows', $browser: 'Chrome', $screen_width: 1280, $screen_height: 1200, $current_url: 'https://puttingupnumbers.com/nba/' };
+    const sk = { ...pun, $screen_width: 1920, $screen_height: 1080, $browser_version: 146, $current_url: 'https://drewhoover.com/cfb-streak-king/build/' };
+    for (const page of [pun, sk]) {
+      expect(real(ev(page))).toBe(false);
+      expect(real(ev({ ...page, $referring_domain: 'www.google.com' }))).toBe(true);
+      expect(real(ev({ ...page, $current_url: 'https://drewhoover.com/blog/' }))).toBe(true);
+      expect(real(ev({ ...page, $browser: 'Firefox' }))).toBe(true);
+    }
+    expect(real(ev({ ...sk, $browser_version: 159 }))).toBe(true);
+  });
+
   it('says the same rules to the segmentation API', () => {
     expect(realWhere).toMatch(/^not \(/);
     for (const id of DREW_DEVICES) expect(realWhere).toContain(id);
@@ -161,6 +173,8 @@ describe('who counts', () => {
     expect(realWhere).toContain('"headless" in lower(properties["user_agent"])');
     expect(realWhere).toContain('properties["$os"] == "Windows" and properties["$screen_width"] == 2560 and properties["$screen_height"] == 1600');
     expect(realWhere).toContain('properties["mp_country_code"] in ["SG","CN"]');
+    expect(realWhere).toContain('not defined(properties["$referring_domain"])');
+    expect(realWhere).toContain('properties["$browser_version"] in [133,134,135,136,137,138,139,140,141,142,146,150,156]');
   });
 });
 

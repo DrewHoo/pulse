@@ -70,7 +70,7 @@ const PREVIEWS_RETRY = 1800;
 const MEASURES_SECONDS = 21_600;
 const MEASURES_RETRY = 1800;
 const EXPORT_AT_ONCE = 2;
-const RAW_VERSION = 10; // bump with any change to what is fetched, so a stale cached group is skipped
+const RAW_VERSION = 11; // bump with any change to what is fetched, so a stale cached group is skipped
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
