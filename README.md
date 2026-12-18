@@ -64,6 +64,12 @@ Safari would not carry over.
 The page deliberately does not load the index site's analytics embed, because
 it reads the site's pageviews and must not add to them.
 
+On Putting Up Numbers the numbers screen counts browsers that ran a `query`
+this week and those that ran at least five in total with a query on at least
+two visits. It uses the same seven Eastern dates as the daily counts and
+splits the week's PUN events at 30 minutes of inactivity. Each visit needs
+a pageview. A second visit on the same day counts.
+
 ## The visitors screen
 
 Who was here since midnight ET, in the last 24 hours, or over the last seven

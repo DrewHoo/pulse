@@ -68,6 +68,7 @@ export interface Stats {
   aiReads: ShareRow[] | null; // pages assistants fetched for someone; null on a filter whose site reports none
   reddit: { views: Row; links: RedditRow[] | null }; // views: every reddit-referred pageview as one row; links null as shares
   returning: Returning;
+  queries?: { visitors: number; repeat: number }; // PUN only, over the same week as returning
   sports: Row[]; // Putting Up Numbers' sections by sport; empty on any other filter
   measures: Measures | null; // Putting Up Numbers' three numbers, null on any other filter or with no answer yet
   redditLandings: SourceLanding[]; // the filter's pages Reddit's visitors landed on this week

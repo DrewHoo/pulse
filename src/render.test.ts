@@ -15,6 +15,12 @@ const stats = numbersOf(
 );
 
 describe('the numbers screen\'s days', () => {
+  it('shows the two weekly query counts only when the worker sends them', () => {
+    expect(render(stats)).not.toContain('ran a query');
+    expect(render({ ...stats, path: 'puttingupnumbers', queries: { visitors: 17, repeat: 0 } }))
+      .toContain('17 ran a query. 0 ran at least 5 across two or more visits.');
+  });
+
   it('puts minutes in view, the median visit and pages a visit under each day', () => {
     const html = render(stats);
     expect(html).toContain('class="days timed"');

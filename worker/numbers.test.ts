@@ -29,6 +29,20 @@ describe('the numbers, counted from the export', () => {
   ];
   const s = numbers(events);
 
+  it('counts five PUN queries across visits, including two on the same day', () => {
+    const visit = (id: string, time: string, count: number, url = 'https://puttingupnumbers.com/nba/build/') =>
+      [view(id, time, url), ...Array.from({ length: count }, () => view(id, time, url, { name: 'query' }))];
+    const week = [
+      ...visit('a', '2026-10-11 08:00', 2), ...visit('a', '2026-10-11 08:30', 3),
+      ...visit('b', '2026-10-11 08:00', 5), ...visit('b', '2026-10-11 10:00', 0),
+      ...visit('c', '2026-10-11 08:00', 4), ...visit('c', '2026-10-04 10:00', 1),
+      ...visit('c', '2026-10-11 09:00', 1, SK),
+    ];
+    expect(numbers(week, 'puttingupnumbers').queries).toEqual({ visitors: 3, repeat: 1 });
+    expect(numbers(week).queries).toBeUndefined();
+    expect(numbers([], 'puttingupnumbers').queries).toEqual({ visitors: 0, repeat: 0 });
+  });
+
   it('cuts today at the current hour and keeps all of yesterday', () => {
     expect(s.hours.today.slice(9, 13)).toEqual([3, 0, 1, null]);
     expect(s.hours.todayVisitors.slice(9, 12)).toEqual([2, 0, 1]);

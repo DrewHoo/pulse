@@ -6,7 +6,7 @@ import {
   type PathKey, type Returning, type Row, type ShareRow, type Stats,
 } from './shape';
 import { addDays, localHours, type LocalNow } from './time';
-import type { AiFetch, SiteEvent } from './visitors';
+import { visitsByBrowser, type AiFetch, type SiteEvent } from './visitors';
 
 // The numbers screen, counted from the raw export's days (the same cached
 // days the visitors screen reads), so a filter costs no Mixpanel call. Until
@@ -87,6 +87,19 @@ function readsOf(fetches: AiFetch[], now: LocalNow, url: string | null): ShareRo
     .sort((a, b) => b.week - a.week || b.today - a.today || a.name.localeCompare(b.name));
 }
 
+// Five queries in total, with a query on at least two visits. A return
+// to read a page without asking anything doesn't count as a second visit here.
+function weeklyQueries(events: SiteEvent[], pageview: string) {
+  let visitors = 0;
+  let repeat = 0;
+  for (const browser of visitsByBrowser(events, pageview)) {
+    const counts = browser.visits.map((visit) => visit.filter((e) => e.name === 'query').length).filter(Boolean);
+    if (counts.length) visitors++;
+    if (counts.length >= 2 && counts.reduce((a, b) => a + b, 0) >= 5) repeat++;
+  }
+  return { visitors, repeat };
+}
+
 /**
  * The numbers screen's answer from browsers' events reaching WEEK_HOURS back
  * and the assistants' fetches in the same days, cut to the filter's pages,
@@ -152,6 +165,11 @@ export function numbersOf(
     aiReads: AI_READS_REPORTED.includes(path) ? readsOf(fetches, now, url) : null,
     reddit: { views: redditRow ?? { name: 'reddit', today: 0, visitors: 0, week: 0 }, links: fromQueries.redditLinks },
     returning: returningOf(views, now.date),
+    queries: path === 'puttingupnumbers' && url ? weeklyQueries(events.filter((e) => {
+      if (!e.url.includes(url)) return false;
+      const { date } = local(e.at);
+      return date >= weekStart && date <= now.date;
+    }), pageview) : undefined,
     sports: path === 'puttingupnumbers' ? rank(rows((e) => sportName(e.sport ?? 'undefined'))) : [],
     measures: fromQueries.measures,
     redditLandings: fromQueries.redditLandings,

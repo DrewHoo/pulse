@@ -297,6 +297,7 @@ export function render(s: Stats, note = '', path: PathKey = s.path, alert = ''):
   ${days(s)}
   <p class="foot recur">Real users only: no bots, none of Drew's devices.</p>
   ${back ? `<p class="foot recur">${fmt(back.week)} of the week's ${fmt(back.weekVisitors)} visitors came on two or more days; ${fmt(back.today)} of today's ${fmt(t.todayVisitors)} had been here earlier in the week.</p>` : ''}
+  ${s.queries ? `<p class="foot recur">This week, ${fmt(s.queries.visitors)} ran a query. ${fmt(s.queries.repeat)} ran at least 5 across two or more visits.</p>` : ''}
   </section>
   ${s.measures ? measuresList(s.measures) : ''}
   <div class="lists">
