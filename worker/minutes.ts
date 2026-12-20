@@ -16,14 +16,29 @@ export interface PageTime {
   fiveVisitors: number;
 }
 
-export interface SiteTime {
-  site: string;
+interface DeviceTime {
   visitors: number;
   measured: number;
   ms: number;
   fiveVisitors: number;
   fiveMs: number;
   twoDays: number;
+}
+
+type Device = 'Mobile' | 'Desktop' | 'Unknown';
+
+// Mixpanel's web SDK reports phones and tablets in $device. Missing
+// $device alone tells us nothing about a browser's operating system.
+function deviceOf(e: SiteEvent): Device {
+  if (/^(iPhone|iPad|iPod Touch|Android|BlackBerry|Windows Phone)$/i.test(e.deviceName ?? '') ||
+    /^(iOS|iPadOS|Android|BlackBerry|Windows Phone)$/i.test(e.os ?? '')) return 'Mobile';
+  if (/^(Mac OS X|Windows|Linux|Chrome OS)$/i.test(e.os ?? '')) return 'Desktop';
+  return 'Unknown';
+}
+
+export interface SiteTime extends DeviceTime {
+  site: string;
+  devices: Record<Device, DeviceTime>;
   topMs: number;
   medianMs: number | null;
   meanMs: number | null;
@@ -88,15 +103,30 @@ function splitOverlaps(intervals: Interval[], credit: (page: Page, start: number
   advance(Infinity);
 }
 
-function siteTime(site: string, seen: string[], times: Time[], first: number): SiteTime {
+function siteTime(site: string, seen: string[], times: Time[], first: number, kinds: Map<string, Device>): SiteTime {
   const byBrowser = groupBy(times, (t) => t.device);
+  const empty = (): DeviceTime => ({ visitors: 0, measured: 0, ms: 0, fiveVisitors: 0, fiveMs: 0, twoDays: 0 });
+  const devices = { Mobile: empty(), Desktop: empty(), Unknown: empty() };
+  const group = (id: string) => devices[kinds.get(id) ?? 'Unknown'];
+  const visitors = uniq([...seen, ...Object.keys(byBrowser)]);
+  for (const id of visitors) group(id).visitors++;
   const five = new Set<string>();
   let twoDays = 0;
   const totals = Object.entries(byBrowser).map(([device, parts]) => {
     const ms = sumBy(parts, (t) => t.ms);
-    if (ms >= FIVE_MINUTES) five.add(device);
+    const bucket = group(device);
+    bucket.measured++;
+    bucket.ms += ms;
+    if (ms >= FIVE_MINUTES) {
+      five.add(device);
+      bucket.fiveVisitors++;
+      bucket.fiveMs += ms;
+    }
     const days = Object.values(groupBy(parts, (t) => t.day));
-    if (days.filter((day) => sumBy(day, (t) => t.ms) >= MINUTE).length >= 2) twoDays++;
+    if (days.filter((day) => sumBy(day, (t) => t.ms) >= MINUTE).length >= 2) {
+      twoDays++;
+      bucket.twoDays++;
+    }
     return ms;
   }).sort((a, b) => a - b);
   const measured = totals.length;
@@ -109,7 +139,7 @@ function siteTime(site: string, seen: string[], times: Time[], first: number): S
       fiveVisitors: uniq(long.map((t) => t.device)).length };
   });
   return {
-    site, visitors: uniq([...seen, ...Object.keys(byBrowser)]).length, measured, ms, twoDays,
+    site, devices, visitors: visitors.length, measured, ms, twoDays,
     fiveVisitors: five.size, fiveMs: sumBy(pages, (p) => p.fiveMs), topMs: totals.at(-1) ?? 0,
     medianMs: measured ? (totals[Math.floor((measured - 1) / 2)]! + totals[Math.floor(measured / 2)]!) / 2 : null,
     meanMs: measured ? ms / measured : null,
@@ -126,10 +156,15 @@ export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now
   const end = now.getTime();
   const seen: { site: string; device: string; at: number }[] = [];
   const views = new Map<string, Page>();
+  const kinds = new Map<string, Device>();
   for (const e of events) {
     if (e.name !== pageview || e.at > end) continue;
     const view = pageOf(e);
     if (!view) continue;
+    // Keep a browser's whole total together. A positive mobile signal
+    // wins if a tablet also identified itself as a Mac.
+    const kind = deviceOf(e);
+    if (kind === 'Mobile' || (kind === 'Desktop' && !kinds.has(e.device))) kinds.set(e.device, kind);
     seen.push({ site: view.page.site, device: e.device, at: e.at });
     if (typeof e.own.load === 'string' && e.own.load) views.set(view.key, view.page);
   }
@@ -161,7 +196,7 @@ export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now
     const visitors = groupBy(seen.filter((v) => v.at >= starts[first]!), (v) => v.site);
     const measured = groupBy(times.filter((t) => t.day >= first), (t) => t.site);
     return uniq([...Object.keys(visitors), ...Object.keys(measured)])
-      .map((site) => siteTime(site, (visitors[site] ?? []).map((v) => v.device), measured[site] ?? [], first))
+      .map((site) => siteTime(site, (visitors[site] ?? []).map((v) => v.device), measured[site] ?? [], first, kinds))
       .sort((a, b) => b.ms - a.ms || a.site.localeCompare(b.site));
   };
   return { v: 1, fetchedAt: now.toISOString(), dates: starts.map((at) => localNow(tz, new Date(at)).date),

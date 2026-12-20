@@ -346,6 +346,18 @@ main.wide { max-width: 1320px; }
 .minute-site.selected .minute-name, .minute-detail h2 { color: var(--hi); }
 .minute-site b, .minute-detail b { color: var(--hi3); font-family: var(--num); font-weight: 600; }
 .minute-site .coverage { display: block; margin-top: 4px; color: var(--mute); font-size: 12px; }
+.minute-split { display: block; margin-top: 3px; color: var(--hi2); font-size: 12px; }
+.minute-devices { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 13px; text-align: right; }
+.minute-devices th { font-weight: 400; color: var(--mute); }
+.minute-devices th:first-child { text-align: left; }
+.minute-devices th, .minute-devices td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.minute-devices thead th[scope] { color: var(--hi2); }
+.minute-devices small { display: inline-block; min-width: 37px; color: var(--mute); font-size: 11px; }
+.minute-devices + .foot { margin: 5px 0 12px; }
+@media (max-width: 410px) {
+  .minute-devices:has(th:nth-child(4)) small { display: block; }
+}
+.wide .minute-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; align-items: baseline; }
 .minute-grid .avg { display: none; }
 .minute-detail { padding: 12px 10px; border-radius: 0 0 8px 8px; }
 .minute-detail h2 { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 16px; font-size: 18px; overflow-wrap: anywhere; }

@@ -60,6 +60,10 @@ One person-minute is 60 seconds of measured use by one visitor. Two visitors usi
 
 ## The fourth screen
 
+Drew, Dec 20: Most visitors are on mobile. Are the people who spend five minutes on a site mostly on desktop? That affects which layout we design for. Show mobile and desktop minutes beside the site. Open it to compare each device's share of visitors, measured visitors, time, 5m+ visitors, their time and visitors on 2+ days. Compare the first two rows before drawing conclusions from the rest. Coverage can differ by device.
+
+Use the device and OS Mixpanel already sends on page views. Count recognized phones and tablets as mobile. An iPad that always identifies as a Mac can count as desktop. Keep unrecognized devices separate. Each browser belongs to one group across the export. An explicit mobile signal wins over a desktop OS. A dash means we got no time for that group.
+
 One possible phone layout, with made-up times:
 
 ```

@@ -15,6 +15,22 @@ function report(v: SiteEvent, start: number, ms: number): SiteEvent {
 const minutes = (v: SiteEvent, n: number) => Array.from({ length: n }, (_, i) => report(v, v.at + i * 60_000, 60_000));
 
 describe('person-minutes', () => {
+  it('splits the same visitors and qualifying minutes by device without guessing from screen size', () => {
+    const phone = { ...view('a'), deviceName: 'iPhone' };
+    const tablet = { ...view('b'), deviceName: 'iPad', os: 'Mac OS X' };
+    const pc = { ...view('c', '/nhl/', midnight - 60_000), os: 'Windows' };
+    const events = [phone, ...minutes(phone, 1), tablet, { ...tablet, deviceName: undefined },
+      pc, ...minutes(pc, 6), view('d'), report(view('d'), midnight, 3000), { ...view('e'), os: 'Android' }];
+    const answer = read(events);
+    expect(answer).toEqual(read([...events].reverse()));
+    expect(answer.week[0]?.devices).toEqual({
+      Mobile: { visitors: 3, measured: 1, ms: 60_000, fiveVisitors: 0, fiveMs: 0, twoDays: 0 },
+      Desktop: { visitors: 1, measured: 1, ms: 360_000, fiveVisitors: 1, fiveMs: 360_000, twoDays: 1 },
+      Unknown: { visitors: 1, measured: 1, ms: 3000, fiveVisitors: 0, fiveMs: 0, twoDays: 0 },
+    });
+    expect(answer.today[0]?.devices.Desktop).toMatchObject({ ms: 300_000, fiveVisitors: 1, twoDays: 0 });
+  });
+
   it('counts a minute on each date independently of the five-minute threshold', () => {
     const a = view('a', '/nhl/', midnight - 60_000);
     const b = view('b', '/nhl/', midnight - 60_000);

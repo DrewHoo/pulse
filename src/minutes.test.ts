@@ -9,6 +9,17 @@ const report = { ...view, name: 'focused time', own: { load: 'tab', page: '/nhl/
 const data = minutesOf([view, report, { ...view, url: 'https://drewhoover.com/blog/' }], 'view', 'America/New_York', now);
 
 describe('minutes', () => {
+  it('compares shares of all visitors and sustained visitors even when coverage differs', () => {
+    const mixed = minutesOf([{ ...view, os: 'Mac OS X' }, report, { ...view, device: 'b', deviceName: 'iPhone' }],
+      'view', 'America/New_York', now);
+    const html = renderMinutes(mixed, { period: 'today', site: 'PUN NHL' }, false);
+    expect(html).toContain('Mobile – · Desktop 25s');
+    expect(html).toContain('1<small>50%</small>');
+    expect(html).toContain('25s<small>100%</small>');
+    expect(html).not.toContain('Unknown');
+    expect(html).not.toContain('NaN');
+  });
+
   it('keeps the week and its pages local and marks the partial week', () => {
     const html = renderMinutes(data, { period: 'week', site: 'PUN NHL' }, false);
     expect(html).toContain('Partial data');

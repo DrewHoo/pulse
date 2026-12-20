@@ -27,18 +27,39 @@ function pageRow(p: PageTime) {
   </div>`;
 }
 
+function devices(s: SiteTime) {
+  // A saved answer from before the device breakdown still has usable totals.
+  if (!s.devices) return '';
+  const groups = Object.entries(s.devices).filter(([name, d]) => name !== 'Unknown' || d.visitors);
+  const row = (label: string, key: keyof SiteTime['devices']['Mobile']) => {
+    const format = key === 'ms' || key === 'fiveMs' ? total : count;
+    return `<tr><th scope="row">${label}</th>${groups.map(([, d]) => {
+      const missing = !d.measured && key !== 'visitors' && key !== 'measured';
+      const share = s[key] && !missing ? `<small>${Math.round(d[key] * 100 / s[key])}%</small>` : '';
+      return `<td>${missing ? '–' : format(d[key])}${share}</td>`;
+    }).join('')}</tr>`;
+  };
+  return `<table class="minute-devices" aria-label="Visitors and minutes by device">
+    <thead><tr><th>Device</th>${groups.map(([name]) => `<th scope="col">${name}</th>`).join('')}</tr></thead>
+    <tbody>${row('Visitors', 'visitors')}${row('Measured', 'measured')}${row('Time', 'ms')}
+    ${row('5m+ visitors', 'fiveVisitors')}${row('Their time', 'fiveMs')}
+    ${s.days.length === 7 ? row('2+ days', 'twoDays') : ''}</tbody>
+  </table><p class="foot">Percentages show each device’s share of the row. Mobile includes tablets.</p>`;
+}
+
 function detail(s: SiteTime, dates: string[], wide: boolean) {
   const rest = s.pages.slice(3);
   return `<section class="minute-detail">
     ${wide ? `<h2>${esc(s.site)} <b>${s.measured ? total(s.ms) : '–'}</b></h2>` : ''}
     ${wide && s.measured ? `<p class="lede">${count(s.measured)} of ${count(s.visitors)} visitors measured</p>` : ''}
-    ${!s.measured ? '<p class="empty">Page views only. No focused time reported.</p>' : `
+    ${!s.measured ? `<p class="empty">Page views only. No focused time reported.</p>${devices(s)}` : `
     <div class="minute-summary">
       <span>Median <b>${perVisitor(s.medianMs)}</b></span>
       <span>Mean <b>${perVisitor(s.meanMs)}</b></span>
       <span>From 5m+ visitors <b>${total(s.fiveMs)}</b></span>
     </div>
     ${s.days.length === 7 ? days(s, dates) : ''}
+    ${devices(s)}
     <div class="minute-page captions"><span>Pages</span><span>Time</span><span>From 5m+ visitors</span></div>
     ${s.pages.slice(0, 3).map(pageRow).join('')}
     ${rest.length ? `<details data-key="pages ${esc(s.site)}"><summary class="more">Show ${count(rest.length)} more</summary>${rest.map(pageRow).join('')}</details>` : ''}
@@ -58,6 +79,9 @@ export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, f
   const row = (s: SiteTime) => {
     const selected = s === open;
     const share = s.ms ? ` · top visitor ${Math.round(100 * s.topMs / s.ms)}%` : '';
+    const split = s.ms && s.devices ? Object.entries(s.devices)
+      .filter(([name, d]) => name !== 'Unknown' || d.ms)
+      .map(([name, d]) => `${name} ${d.measured ? total(d.ms) : '–'}`).join(' · ') : '';
     return `<button type="button" class="minute-site${selected ? ' selected' : ''}" data-timed="${esc(s.site)}" aria-expanded="${selected}">
       <span class="minute-grid">
         <span class="minute-name">${esc(s.site)}</span>
@@ -66,7 +90,8 @@ export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, f
         ${week ? `<span>${s.measured ? count(s.twoDays) : '–'}</span>` : ''}
         <span class="avg">${perVisitor(s.medianMs)}</span><span class="avg">${perVisitor(s.meanMs)}</span>
       </span>
-      <span class="coverage">${count(s.measured)} of ${count(s.visitors)} measured${share}</span>
+      <span class="minute-meta"><span class="coverage">${count(s.measured)} of ${count(s.visitors)} measured${share}</span>
+      ${split ? `<span class="minute-split">${split}</span>` : ''}</span>
       <i style="width:${100 * s.ms / high}%"></i>
     </button>${selected && !wide ? detail(s, data.dates, wide) : ''}`;
   };
