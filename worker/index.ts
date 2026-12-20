@@ -8,6 +8,7 @@
 //                            since midnight, ?span=24h or ?span=week
 //   GET /pulse/api/landings  bearer token (or ?k=), the landings screen's JSON,
 //                            the last seven days
+//   GET /pulse/api/minutes   same week, with today and the week in one answer
 //   GET /pulse/api/alerts    bearer token (or ?k=), the alert as it stands, and
 //                            four POSTs under it (alerts.ts, alertsRoute)
 //   GET /pulse/api/health    no auth, whether the secrets are set
@@ -47,6 +48,7 @@ import {
 import { ACTS, MEASURE_DAYS, MEASURES_JQL, measures, RESOLVE_SECONDS, SESSION_MINUTES, type MeasureDays } from './measures';
 import { alertsRoute, check, isAlertsRoute, type AlertEnv, type Load } from './alerts';
 import { landingsOf } from './landings';
+import { minutesOf } from './minutes';
 import { numbersOf, WEEK_HOURS } from './numbers';
 import { addDays, localNow, offsetMs, type LocalNow } from './time';
 import { isSpan, type Span } from './spans';
@@ -347,12 +349,12 @@ const visitors: Route = async (url, env, ctx) => {
 };
 
 // The same week of days the numbers screen reads, so the screen costs no call of its own.
-const landings: Route = async (_url, env, ctx) => {
+const weekRoute = (shape: typeof landingsOf | typeof minutesOf): Route => async (_url, env, ctx) => {
   const at = new Date();
   try {
     const days = await eventsByDay(ctx, env, exportDays(at, WEEK_HOURS));
     return json(
-      { ...landingsOf(days.events, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, at), staleSince: days.staleSince },
+      { ...shape(days.events, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, at), staleSince: days.staleSince },
       200, { 'x-pulse-cache': days.cache },
     );
   } catch (e) {
@@ -360,7 +362,9 @@ const landings: Route = async (_url, env, ctx) => {
   }
 };
 
-const ROUTES = new Map<string, Route>([['/stats', stats], ['/visitors', visitors], ['/landings', landings]]);
+const ROUTES = new Map<string, Route>([
+  ['/stats', stats], ['/visitors', visitors], ['/landings', weekRoute(landingsOf)], ['/minutes', weekRoute(minutesOf)],
+]);
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

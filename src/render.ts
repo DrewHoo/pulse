@@ -241,10 +241,7 @@ export function measuresList(m: Measures): string {
   </section>`;
 }
 
-// Pulse's three screens. The numbers are counts by hour, day and list; the
-// visitors are the last hours' browsers, one card each (visitors.ts); the
-// landings are the week's visits by the page they landed on (landings.ts).
-const SCREENS = ['numbers', 'visitors', 'landings'] as const;
+const SCREENS = ['numbers', 'visitors', 'landings', 'minutes'] as const;
 export type Screen = (typeof SCREENS)[number];
 export const isScreen = (s: string | null): s is Screen => SCREENS.some((name) => name === s);
 

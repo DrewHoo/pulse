@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { numbersOf, type FromQueries } from './numbers';
+import { lastHour } from './alerts';
+import { landingsOf } from './landings';
 import type { PathKey } from './shape';
 import type { AiFetch, SiteEvent } from './visitors';
 
@@ -28,6 +30,14 @@ describe('the numbers, counted from the export', () => {
     view('g', '2026-10-11 10:00', 'https://puttingupnumbers.com/nfl/'), // another site
   ];
   const s = numbers(events);
+
+  it('keeps the same numbers, landings and alert when a timer reports between visits', () => {
+    const extra = [...events, view('a', '2026-10-11 09:20', SK, { name: 'focused time' }),
+      view('c', '2026-10-11 11:35', SK, { name: 'focused time' })];
+    expect(numbers(extra)).toEqual(s);
+    expect(landingsOf(extra, PAGEVIEW, NOW.tz, AT)).toEqual(landingsOf(events, PAGEVIEW, NOW.tz, AT));
+    expect(lastHour(extra, PAGEVIEW, AT)).toEqual(lastHour(events, PAGEVIEW, AT));
+  });
 
   it('counts five PUN queries across visits, including two on the same day', () => {
     const visit = (id: string, time: string, count: number, url = 'https://puttingupnumbers.com/nba/build/') =>

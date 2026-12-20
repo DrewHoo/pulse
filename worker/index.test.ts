@@ -77,6 +77,7 @@ const stats = async (q = '') => settled(await worker.fetch(
 const exports = () => calls.filter((u) => u.pathname === '/api/2.0/export');
 const queries = () => calls.filter((u) => u.pathname.startsWith('/api/query/'));
 const weekDays = () => exportDays(new Date(), WEEK_HOURS).length;
+const utcDay = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
 const pageview = (device: string, hoursAgo: number, url: string, more: Record<string, unknown> = {}) => JSON.stringify({
   event: '$mp_web_page_view',
   properties: {
@@ -240,7 +241,6 @@ describe('the visitors screen', () => {
     new Request('https://drewhoover.com/pulse/api/visitors', { headers: { authorization: `Bearer ${token}` } }),
     env, ctx,
   ));
-  const utcDay = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
   const view = (device: string, minutesAgo: number) => JSON.stringify({
     event: '$mp_web_page_view',
     properties: {
@@ -337,6 +337,30 @@ describe('the visitors screen', () => {
   it('wants the token', async () => {
     expect((await visitors('wrong')).status).toBe(401);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('the minutes screen', () => {
+  const get = (screen: string, token = 'test-token') => worker.fetch(new Request(`https://drewhoover.com/pulse/api/${screen}`, {
+    headers: { authorization: `Bearer ${token}` },
+  }), env, ctx).then(settled);
+
+  it('shares Landings’ days for both periods and refreshes only the expired day', async () => {
+    expect((await get('minutes', 'wrong')).status).toBe(401);
+    expect(calls).toHaveLength(0);
+    const url = 'https://drewhoover.com/cfb-streak-king/';
+    const start = Date.now() - 60_000;
+    const properties = { time: start, $current_url: url, site: 'cfb-streak-king', $device_id: 'x', load: 'abc' };
+    exported = [JSON.stringify({ event: env.PAGEVIEW_EVENT, properties }),
+      JSON.stringify({ event: 'focused time', properties: { ...properties, time: start + 30_000, start, ms: 30_000, page: '/cfb-streak-king/' } })].join('\n');
+    await get('landings');
+    const answer = await get('minutes');
+    expect(await answer.json()).toMatchObject({ week: [{ site: 'streak king', ms: 30_000 }] });
+    expect(calls).toHaveLength(weekDays());
+    for (const k of store.keys()) if (k.includes(`/events-${utcDay(0)}`)) store.delete(k);
+    await get('minutes');
+    expect(exports()).toHaveLength(weekDays() + 1);
+    expect(queries()).toHaveLength(0);
   });
 });
 

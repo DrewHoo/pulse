@@ -2,9 +2,10 @@ import './styles.css';
 import { ago, isScreen, render, renderMessage, type Screen } from './render';
 import { CARDS_SHOWN, landingAt, renderVisitors, type VisitorsView } from './visitors';
 import { isSort, renderLandings, ROWS_SHOWN, type LandingsView } from './landings';
+import { renderMinutes, type MinutesView } from './minutes';
 import { keyOf, readPush, renderAlert, subscribe, type AlertView, type Push } from './alerts';
 import { DEFAULT_PATH, isPathKey, type PathKey } from '../worker/shape';
-import type { Alerts, Landings, Sent, Span, Stats, Visitors } from './stats';
+import type { Alerts, Landings, Minutes, Sent, Span, Stats, Visitors } from './stats';
 import { isSpan } from '../worker/spans';
 import { fetchEnded, fetchingIcon, fetchStarted } from './fetching';
 
@@ -14,8 +15,7 @@ import { fetchEnded, fetchingIcon, fetchStarted } from './fetching';
 // it (the installed app gets its own storage, separate from Safari's), and is
 // mirrored to localStorage as a fallback for a bookmark that lost its query.
 //
-// The page has three screens, the numbers, the visitors (?v=visitors) and the
-// landings (?v=landings), and polls only the one it shows. The numbers
+// The page polls only the screen it shows. The numbers
 // screen's path picker (?p=), the visitors screen's span (?span=24h, ?span=week) and its
 // opened card (?d=), and the landings screen's site (?site=) and sort (?sort=)
 // ride in the URL the same way, and localStorage remembers the screen, the
@@ -34,6 +34,7 @@ const SPAN_KEY = 'pulse.span';
 const LAST_KEY = 'pulse.last.v6';         // versioned with the stats shape, so an old cached answer is not painted
 const VISITORS_KEY = 'pulse.visitors.v2'; // and this with the visitors shape
 const LANDINGS_KEY = 'pulse.landings.v1'; // and this with the landings shape
+const MINUTES_KEY = 'pulse.minutes.v1';
 const REFRESH_MS = 5 * 60 * 1000;
 const STALE_MS = 60 * 1000;
 
@@ -111,6 +112,9 @@ let visitors: Visitors | null = stored<Visitors>(visitorsKey(view.span));
 const paramSort = param('sort');
 const landingsView: LandingsView = { site: param('site'), sort: isSort(paramSort) ? paramSort : 'visits', rows: ROWS_SHOWN };
 let landings: Landings | null = stored<Landings>(LANDINGS_KEY);
+const minutesView: MinutesView = { period: param('minutes') === 'week' ? 'week' : 'today', site: param('timed') };
+let minutes = stored<Minutes>(MINUTES_KEY);
+let minutesError = '';
 
 // The alert as the worker has it, and whether this browser gets it.
 const alertView: AlertView = { alerts: null, push: 'off', busy: false, said: '' };
@@ -120,15 +124,17 @@ let fetchedLocal = 0;
 let inflight: Promise<void> | null = null;
 
 // What a fetch is for. An answer for a screen or a filter the page has since left is dropped.
-const showing = () => ({ numbers: `numbers ${path}`, visitors: `visitors ${view.span}`, landings: 'landings' })[screen];
-const answer = () => ({ numbers: stats, visitors, landings })[screen];
+const showing = () => ({ numbers: `numbers ${path}`, visitors: `visitors ${view.span}`, landings: 'landings', minutes: 'minutes' })[screen];
+const answer = () => ({ numbers: stats, visitors, landings, minutes })[screen];
 const apiUrl = () => ({
   numbers: `${API}stats?path=${encodeURIComponent(path)}`,
   visitors: `${API}visitors${view.span === 'today' ? '' : `?span=${view.span}`}`,
   landings: `${API}landings`,
+  minutes: `${API}minutes`,
 })[screen];
 
 function html(note: string): string {
+  if (screen === 'minutes') return minutes ? renderMinutes(minutes, minutesView, view.wide, minutesError) : renderMessage(screen, 'pulse', note || 'loading…');
   if (screen === 'visitors') return visitors ? renderVisitors(visitors, view, note) : renderMessage(screen, 'pulse', note || 'loading…');
   if (screen === 'landings') return landings ? renderLandings(landings, landingsView, note) : renderMessage(screen, 'pulse', note || 'loading…');
   return stats ? render(stats, note, path, renderAlert(alertView)) : renderMessage(screen, 'pulse', note || 'loading…', path);
@@ -202,7 +208,7 @@ function narrowLandings(changes: Partial<Pick<LandingsView, 'site' | 'sort'>>) {
 
 // Every tap the screens wire, by the attribute on what was tapped.
 root.addEventListener('click', (e) => {
-  const tapped = (e.target as Element).closest<HTMLElement>('#refresh, [data-screen], [data-path], [data-span], [data-more], [data-site], [data-landing], [data-open], [data-of-site], [data-sort], [data-more-rows], [data-alert], [data-alert-at]');
+  const tapped = (e.target as Element).closest<HTMLElement>('#refresh, [data-screen], [data-path], [data-span], [data-more], [data-site], [data-landing], [data-open], [data-of-site], [data-sort], [data-more-rows], [data-alert], [data-alert-at], [data-period], [data-timed]');
   if (!tapped) return;
   const { alert, alertAt } = tapped.dataset;
   const { site, landing, open, ofSite } = tapped.dataset;
@@ -216,6 +222,13 @@ root.addEventListener('click', (e) => {
   else if (alert === 'test') void alertTap(sendTest);
   else if (alertAt !== undefined) void alertTap(async () => { alertView.alerts = await alertsApi<Alerts>('/settings', { n: Number(alertAt) }); });
   else if (isScreen(toScreen)) showScreen(toScreen);
+  else if (tapped.dataset.period || tapped.dataset.timed) {
+    const { period, timed } = tapped.dataset;
+    if (period === 'today' || period === 'week') minutesView.period = period;
+    if (timed) minutesView.site = minutesView.site === timed && !view.wide ? null : timed;
+    setParams({ minutes: minutesView.period === 'today' ? null : 'week', timed: minutesView.site });
+    paint();
+  }
   else if (isPathKey(toPath)) choosePath(toPath);
   else if (isSpan(toSpan)) chooseSpan(toSpan);
   else if (tapped.dataset.more !== undefined) { view.cards += CARDS_SHOWN; paint(); }
@@ -238,6 +251,7 @@ async function refresh(force = false): Promise<void> {
   const want = showing();
   const url = apiUrl();
   const failed = (title: string, why: string, note: string) => {
+    if (screen === 'minutes') minutesError = note;
     if (answer()) paint(note);
     else draw(renderMessage(screen, title, why, path));
   };
@@ -259,6 +273,10 @@ async function refresh(force = false): Promise<void> {
       } else if (screen === 'visitors') {
         visitors = body as Visitors;
         store.set(visitorsKey(view.span), JSON.stringify(visitors));
+      } else if (screen === 'minutes') {
+        minutesError = '';
+        minutes = body as Minutes;
+        store.set(MINUTES_KEY, JSON.stringify(minutes));
       } else {
         landings = body as Landings;
         store.set(LANDINGS_KEY, JSON.stringify(landings));

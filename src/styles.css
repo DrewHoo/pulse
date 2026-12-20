@@ -51,6 +51,12 @@ button { font: inherit; color: inherit; }
 .screens { display: flex; gap: 14px; }
 .screens button { font-size: 14px; color: var(--mute); background: none; border: 0; padding: 0; cursor: pointer; }
 .screens button.on { color: var(--fg); font-weight: 600; }
+.top { flex-wrap: wrap; gap: 5px; }
+.top .asof { margin-left: auto; }
+@media (max-width: 420px) {
+  .screens { gap: 10px; }
+  .screens button { font-size: 13px; }
+}
 .asof { color: var(--mute); font-size: 12px; background: none; border: 0; padding: 0; cursor: pointer; }
 .asof .fetching {
   width: 15px; height: 15px; margin-left: 5px; vertical-align: -3px;
@@ -320,3 +326,43 @@ main.wide { max-width: 1320px; }
 @media (min-width: 480px) {
   .lists { grid-template-columns: 1fr 1fr; gap: 16px; }
 }
+
+/* Focused minutes. Both periods and the opened pages share one snapshot. */
+.minute-heading { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; }
+.minute-heading h1 { font-size: 20px; }
+.minute-heading .paths { margin: 0; }
+.minutes { --columns: minmax(0, 1fr) 62px 42px; font-size: 14px; }
+.minutes.weekly { --columns: minmax(0, 1fr) 62px 42px 54px; }
+.minutes .foot { margin-top: 10px; line-height: 1.5; }
+.minute-grid, .minute-page { display: grid; grid-template-columns: var(--columns); gap: 6px; align-items: baseline; text-align: right; }
+.minute-grid > :first-child, .minute-page > :first-child { text-align: left; overflow-wrap: anywhere; }
+.minutes .captions { font-size: 12px; color: var(--mute); border-bottom: 1px solid var(--line); padding: 8px 6px; }
+.minute-site {
+  position: relative; display: block; background: none; border: 0; border-bottom: 1px solid var(--line);
+  width: 100%; text-align: left; cursor: pointer; padding: 10px 6px;
+}
+.minute-site i { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--hi3); opacity: .65; }
+.minute-site.selected, .minute-site:hover, .minute-detail { background: var(--dim); }
+.minute-site.selected .minute-name, .minute-detail h2 { color: var(--hi); }
+.minute-site b, .minute-detail b { color: var(--hi3); font-family: var(--num); font-weight: 600; }
+.minute-site .coverage { display: block; margin-top: 4px; color: var(--mute); font-size: 12px; }
+.minute-grid .avg { display: none; }
+.minute-detail { padding: 12px 10px; border-radius: 0 0 8px 8px; }
+.minute-detail h2 { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 16px; font-size: 18px; overflow-wrap: anywhere; }
+.minute-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--mute); font-size: 12px; }
+.minute-summary b { display: block; margin-top: 4px; color: var(--fg); font-size: 16px; }
+.minute-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 20px 0 8px; }
+.minute-days div { display: grid; gap: 4px; text-align: center; color: var(--mute); font-size: 11px; }
+.minute-days b { color: var(--fg); }
+.minute-days span { display: flex; align-items: end; justify-content: center; height: 42px; border-bottom: 1px solid var(--ghost); }
+.minute-days i { background: var(--hi2); width: 65%; border-radius: 2px 2px 0 0; }
+.minute-days div:last-child i { background: var(--hi3); }
+.minute-page { grid-template-columns: minmax(0, 1fr) 48px 112px; padding: 7px 0; font-size: 12px; }
+.minute-page a { color: var(--fg); text-decoration-color: var(--ghost); text-underline-offset: 3px; }
+.minute-page.captions { padding-inline: 0; }
+.minute-detail .more { padding: 8px 0; color: var(--hi2); }
+.wide .minutes { display: grid; grid-template-columns: minmax(510px, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.wide .minute-grid { grid-template-columns: var(--columns) 72px 72px; }
+.wide .minute-grid .avg { display: block; }
+.wide .minute-detail { position: sticky; top: 12px; padding: 18px; border-radius: 8px; }
+.wide .minute-page { font-size: 14px; grid-template-columns: minmax(0, 1fr) 62px 144px; }

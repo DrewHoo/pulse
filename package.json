@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A two-screen visitor dashboard for drewhoover.com, read from Mixpanel through a Cloudflare Worker.",
+  "description": "A visitor dashboard for drewhoover.com, read from Mixpanel through a Cloudflare Worker.",
   "scripts": {
     "dev": "vite",
     "dev:live": "vite --mode live",

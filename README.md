@@ -1,8 +1,8 @@
 # pulse
 
-Three screens of drewhoover.com's visitors. The numbers screen counts them, the
-visitors screen (below) says what each one did, and the landings screen (below)
-says where the week's visits landed and how far they went. An alert (below)
+Four screens of drewhoover.com's visitors. Numbers counts them. Visitors says
+what each one did. Landings says where the week's visits landed and how far
+they went. Minutes ranks sites by how long people used them. An alert (below)
 sends a notification to Drew's phone when the last hour is busy.
 
 The numbers are the visitors with their pageviews beside them:
@@ -185,6 +185,26 @@ browser it's open in, picks n (10, 25, 50, 100 or 250, for every device), and
 sends a test. It also says when the last check ran and what it counted, which
 is how to tell the schedule is running. The worker keeps the devices, n and the
 last check in a KV namespace bound as `ALERTS`.
+
+## The minutes screen
+
+`?v=minutes` opens today. `&minutes=week` includes the previous six Eastern
+dates. Tap a site to see the pages its visitors spent time on. Each PUN sport
+gets its own row. A visitor is a browser. The 5m+ column counts browsers with
+five minutes across the site's pages. The 2+ days column counts browsers with
+a minute on each of at least two dates.
+
+`worker/minutes.ts` matches `focused time` to a page view by browser, load,
+site and path. It counts overlapping intervals once and splits at midnight.
+`/pulse/api/minutes` reads the same cached days as Landings. Both periods
+and all the page details come back together.
+
+Keep `site/src/focusedTime.ts` in PUN and `src/scripts/focusedTime.ts` in
+DrewHoo.github.io identical. Run `pnpm run gen:embed` in the latter after a
+change. Moving the mouse or selecting text renews the 30 seconds locally.
+The clock sends the load, path, start and duration. Older `leave` reports
+still supply minutes in view elsewhere. See `specs/person-minutes.spec.md`
+for the comparison and the limits of each measure.
 
 ## The three numbers
 

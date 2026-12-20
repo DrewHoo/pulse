@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { minutesOf } from '../worker/minutes';
+import { renderMinutes } from './minutes';
+
+const now = new Date('2026-12-21T16:00:00Z');
+const start = now.getTime() - 30_000;
+const view = { name: 'view', url: 'https://puttingupnumbers.com/nhl/teams/bruins/?state=foo', at: start, device: 'a', own: { load: 'tab' } };
+const report = { ...view, name: 'focused time', own: { load: 'tab', page: '/nhl/teams/bruins/', start, ms: 25_000 } };
+const data = minutesOf([view, report, { ...view, url: 'https://drewhoover.com/blog/' }], 'view', 'America/New_York', now);
+
+describe('minutes', () => {
+  it('keeps the week and its pages local and marks the partial week', () => {
+    const html = renderMinutes(data, { period: 'week', site: 'PUN NHL' }, false);
+    expect(html).toContain('Partial data');
+    expect(html).toContain('2+ days');
+    expect(html).toContain('1 of 1 measured · top visitor 100%');
+    expect(html).toContain('href="https://puttingupnumbers.com/nhl/teams/bruins/"');
+    expect(html).not.toContain('state=foo');
+    expect(html).toContain('0 of 1 measured');
+    expect(html).not.toContain('NaN');
+  });
+  it('opens the leading site alongside the desktop list and shows stale data', () => {
+    const html = renderMinutes({ ...data, staleSince: now.toISOString() }, { period: 'today', site: null }, true);
+    expect(html).toContain('Using data from');
+    expect(html).toContain('<h2>PUN NHL <b>25s</b>');
+    expect(html).not.toContain('2+ days');
+    expect(html).not.toContain('Partial data');
+  });
+});
