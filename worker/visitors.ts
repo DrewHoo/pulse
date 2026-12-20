@@ -25,6 +25,9 @@ const PASSING_MS = RESOLVE_SECONDS * 1000;
 // The one event the summary knows by name, beside the page view: the sites
 // send it as the tab hides, with the running totals for one page load.
 const LEAVE = 'leave';
+// A timing report can arrive while the reader is sitting still. It must
+// never extend a visit, appear as an action or change an alert's source.
+export const FOCUSED = 'focused time';
 
 type Value = string | number | boolean;
 
@@ -453,7 +456,7 @@ function visitorOf(events: SiteEvent[], visits: Visit[]): Visitor {
  * 2026-11-21): it isn't a visit, and a browser with nothing else isn't a visitor.
  */
 export function visitsByBrowser(events: SiteEvent[], pageview: string) {
-  const inOrder = [...events].sort((a, b) => a.at - b.at);
+  const inOrder = events.filter((e) => e.name !== FOCUSED).sort((a, b) => a.at - b.at);
   return Object.entries(groupBy(inOrder, (e) => e.device)).map(([device, ofDevice]) => ({
     device, events: ofDevice, visits: splitVisits(ofDevice).filter((visit) => visit.some((e) => e.name === pageview)),
   }));

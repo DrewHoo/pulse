@@ -199,6 +199,12 @@ describe('visitors', () => {
     expect(visitors[1]!.visits[0]!.views).toBe(2);
   });
 
+  it('keeps focused time out of cards and the gap between visits', () => {
+    const events = [visit('a', 50), visit('a', 10)];
+    const read = (es: SiteEvent[]) => visitorsOf(es, [], VIEW, TZ, 'today', NOW);
+    expect(read([...events, visit('a', 30, { name: 'focused time' })])).toEqual(read(events));
+  });
+
   it('splits a browser\'s events into visits at a gap of thirty minutes, latest first', () => {
     const events = [visit('a', 200), visit('a', 190), visit('a', 100), visit('a', 71), visit('a', 10)];
     const { visitors } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
