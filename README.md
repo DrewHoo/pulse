@@ -194,6 +194,11 @@ gets its own row. A visitor is a browser. The 5m+ column counts browsers with
 five minutes across the site's pages. The 2+ days column counts browsers with
 a minute on each of at least two dates.
 
+`&clock=visible` selects Time in view. This includes visits from before
+Dec 20 where the site sent `leave`. The worker counts increases per load,
+caps each site's time at 30 minutes per visit and uses the visit's start
+date. A visible tab can be idle. Only Focused time has a page breakdown.
+
 `worker/minutes.ts` matches `focused time` to a page view by browser, load,
 site and path. It counts overlapping intervals once and splits at midnight.
 `/pulse/api/minutes` reads the same cached days as Landings. Both periods

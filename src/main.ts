@@ -112,7 +112,9 @@ let visitors: Visitors | null = stored<Visitors>(visitorsKey(view.span));
 const paramSort = param('sort');
 const landingsView: LandingsView = { site: param('site'), sort: isSort(paramSort) ? paramSort : 'visits', rows: ROWS_SHOWN };
 let landings: Landings | null = stored<Landings>(LANDINGS_KEY);
-const minutesView: MinutesView = { period: param('minutes') === 'week' ? 'week' : 'today', site: param('timed') };
+const minutesView: MinutesView = {
+  period: param('minutes') === 'week' ? 'week' : 'today', site: param('timed'), visible: param('clock') === 'visible',
+};
 let minutes = stored<Minutes>(MINUTES_KEY);
 let minutesError = '';
 
@@ -208,7 +210,7 @@ function narrowLandings(changes: Partial<Pick<LandingsView, 'site' | 'sort'>>) {
 
 // Every tap the screens wire, by the attribute on what was tapped.
 root.addEventListener('click', (e) => {
-  const tapped = (e.target as Element).closest<HTMLElement>('#refresh, [data-screen], [data-path], [data-span], [data-more], [data-site], [data-landing], [data-open], [data-of-site], [data-sort], [data-more-rows], [data-alert], [data-alert-at], [data-period], [data-timed]');
+  const tapped = (e.target as Element).closest<HTMLElement>('#refresh, [data-screen], [data-path], [data-span], [data-more], [data-site], [data-landing], [data-open], [data-of-site], [data-sort], [data-more-rows], [data-alert], [data-alert-at], [data-period], [data-timed], [data-clock]');
   if (!tapped) return;
   const { alert, alertAt } = tapped.dataset;
   const { site, landing, open, ofSite } = tapped.dataset;
@@ -222,11 +224,12 @@ root.addEventListener('click', (e) => {
   else if (alert === 'test') void alertTap(sendTest);
   else if (alertAt !== undefined) void alertTap(async () => { alertView.alerts = await alertsApi<Alerts>('/settings', { n: Number(alertAt) }); });
   else if (isScreen(toScreen)) showScreen(toScreen);
-  else if (tapped.dataset.period || tapped.dataset.timed) {
-    const { period, timed } = tapped.dataset;
+  else if (tapped.dataset.period || tapped.dataset.timed || tapped.dataset.clock) {
+    const { period, timed, clock } = tapped.dataset;
+    if (clock) minutesView.visible = clock === 'visible';
     if (period === 'today' || period === 'week') minutesView.period = period;
     if (timed) minutesView.site = minutesView.site === timed && !view.wide ? null : timed;
-    setParams({ minutes: minutesView.period === 'today' ? null : 'week', timed: minutesView.site });
+    setParams({ minutes: minutesView.period === 'today' ? null : 'week', timed: minutesView.site, clock: minutesView.visible ? 'visible' : null });
     paint();
   }
   else if (isPathKey(toPath)) choosePath(toPath);

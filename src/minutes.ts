@@ -1,7 +1,7 @@
 import { ago, duration, esc, topBar } from './render';
 import type { Minutes, PageTime, SiteTime } from './stats';
 
-export interface MinutesView { period: 'today' | 'week'; site: string | null }
+export interface MinutesView { period: 'today' | 'week'; site: string | null; visible?: boolean }
 
 const count = (n: number) => n.toLocaleString('en-US');
 const total = (ms: number) => ms >= 60_000 ? `${count(Math.round(ms / 60_000))}m` : perVisitor(ms);
@@ -52,7 +52,7 @@ function detail(s: SiteTime, dates: string[], wide: boolean) {
   return `<section class="minute-detail">
     ${wide ? `<h2>${esc(s.site)} <b>${s.measured ? total(s.ms) : '–'}</b></h2>` : ''}
     ${wide && s.measured ? `<p class="lede">${count(s.measured)} of ${count(s.visitors)} visitors measured</p>` : ''}
-    ${!s.measured ? `<p class="empty">Page views only. No focused time reported.</p>${devices(s)}` : `
+    ${!s.measured ? `<p class="empty">Page views only. No time reported.</p>${devices(s)}` : `
     <div class="minute-summary">
       <span>Median <b>${perVisitor(s.medianMs)}</b></span>
       <span>Mean <b>${perVisitor(s.meanMs)}</b></span>
@@ -60,16 +60,19 @@ function detail(s: SiteTime, dates: string[], wide: boolean) {
     </div>
     ${s.days.length === 7 ? days(s, dates) : ''}
     ${devices(s)}
+    ${s.pages.length ? `
     <div class="minute-page captions"><span>Pages</span><span>Time</span><span>From 5m+ visitors</span></div>
     ${s.pages.slice(0, 3).map(pageRow).join('')}
     ${rest.length ? `<details data-key="pages ${esc(s.site)}"><summary class="more">Show ${count(rest.length)} more</summary>${rest.map(pageRow).join('')}</details>` : ''}
-    <p class="foot">Median and mean per measured visitor. The last column counts time on this page from visitors who spent at least five minutes anywhere on ${esc(s.site)}.</p>`}
+    <p class="foot">Median and mean per measured visitor. The last column counts time on this page from visitors who spent at least five minutes anywhere on ${esc(s.site)}.</p>` :
+      '<p class="foot">Time in view covers the whole visit. Only focused time can break it down by page.</p>'}`}
   </section>`;
 }
 
 export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, failure = ''): string {
   const week = view.period === 'week';
-  const sites = data[view.period];
+  const visible = !!(view.visible && data.visible);
+  const sites = (visible ? data.visible : data)[view.period];
   const open = sites.find((s) => s.site === view.site) ?? (wide ? sites[0] : undefined);
   const high = sites[0]?.ms || 1;
   const note = failure || (data.staleSince ? `Mixpanel didn't answer. Using data from ${ago(data.staleSince)}.` : '');
@@ -103,8 +106,12 @@ export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, f
     <div class="minute-heading"><h1>Person-minutes</h1>
       <div class="paths">${period('today', 'Today')}${period('week', '7 days')}</div>
     </div>
-    <p class="lede">${esc(asOf)} ET · focused time pauses after 30s without input</p>
-    ${partial ? '<p class="lede">Partial data. Timing started Dec 20. Earlier views have no time.</p>' : ''}
+    ${data.visible ? `<div class="minute-clocks"><div class="paths">
+      <button type="button" data-clock="focused" aria-pressed="${!visible}" class="${visible ? '' : 'on'}">Focused time</button>
+      <button type="button" data-clock="visible" aria-pressed="${visible}" class="${visible ? 'on' : ''}">Time in view</button>
+    </div><span>${esc(asOf)} ET</span></div>` : `<p class="lede">${esc(asOf)} ET</p>`}
+    <p class="lede">${visible ? 'Includes idle time. Up to 30 minutes per site per visit, counted on the day the visit started.' : 'Focused time pauses after 30s without input.'}</p>
+    ${partial && !visible ? '<p class="lede">Partial data. Focused time started Dec 20. For earlier visits, choose Time in view.</p>' : ''}
     <div class="minutes${week ? ' weekly' : ''}">
       <section>
         <div class="minute-grid captions"><span>Sites</span><span>Minutes</span><span>5m+</span>${week ? '<span>2+ days</span>' : ''}

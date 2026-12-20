@@ -331,6 +331,8 @@ main.wide { max-width: 1320px; }
 .minute-heading { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; }
 .minute-heading h1 { font-size: 20px; }
 .minute-heading .paths { margin: 0; }
+.minute-clocks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--mute); font-size: 12px; }
+.minute-clocks .paths { margin: 0; }
 .minutes { --columns: minmax(0, 1fr) 62px 42px; font-size: 14px; }
 .minutes.weekly { --columns: minmax(0, 1fr) 62px 42px 54px; }
 .minutes .foot { margin-top: 10px; line-height: 1.5; }

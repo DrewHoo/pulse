@@ -15,6 +15,28 @@ function report(v: SiteEvent, start: number, ms: number): SiteEvent {
 const minutes = (v: SiteEvent, n: number) => Array.from({ length: n }, (_, i) => report(v, v.at + i * 60_000, 60_000));
 
 describe('person-minutes', () => {
+  it('reports older visible time separately, counting only increases across visits and no invented pages', () => {
+    const old = { ...view('reader', '/cfb/', midnight - 2 * 86_400_000), own: {}, os: 'Windows' };
+    const leave = (seconds: number, minutes: number) => ({ ...old, name: 'leave',
+      at: old.at + minutes * 60_000, own: { load: 'tab', seconds } });
+    const events = [old, leave(120, 2), leave(180, 3), leave(180, 4), leave(200, 60),
+      { ...old, at: old.at + 120 * 60_000 }, leave(320, 122), leave(320, 123)];
+    const result = read(events.reverse());
+    expect(result.week[0]?.ms).toBe(0);
+    expect(result.visible.today).toEqual([]);
+    expect(result.visible.week[0]).toMatchObject({ ms: 300_000, fiveMs: 300_000, fiveVisitors: 1, pages: [],
+      days: [null, null, null, null, 300_000, null, null], devices: { Desktop: { fiveMs: 300_000 } } });
+  });
+
+  it('caps time in view separately by site, keeps visits on their start date and excludes unmatched sports', () => {
+    const a = view('x', '/nhl/', midnight - 600_000);
+    const b = view('x', '/cfb/');
+    const leave = (v: SiteEvent, load: string, seconds: number) => ({ ...v, name: 'leave', at: midnight + 1000, own: { load, seconds } });
+    const { visible } = read([a, b, leave(a, 'a', 4000), leave(b, 'b', 75), leave(view('x', '/nba/'), 'c', 60)]);
+    expect(visible.week).toMatchObject([{ site: 'PUN NHL', ms: 1_800_000 }, { site: 'PUN CFB', ms: 75_000 }]);
+    expect(visible.today).toMatchObject([{ site: 'PUN CFB', measured: 0 }]);
+  });
+
   it('splits the same visitors and qualifying minutes by device without guessing from screen size', () => {
     const phone = { ...view('a'), deviceName: 'iPhone' };
     const tablet = { ...view('b'), deviceName: 'iPad', os: 'Mac OS X' };

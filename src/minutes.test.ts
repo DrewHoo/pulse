@@ -9,6 +9,16 @@ const report = { ...view, name: 'focused time', own: { load: 'tab', page: '/nhl/
 const data = minutesOf([view, report, { ...view, url: 'https://drewhoover.com/blog/' }], 'view', 'America/New_York', now);
 
 describe('minutes', () => {
+  it('shows time in view with its own caveat and no focused pages', () => {
+    const old = minutesOf([view, { ...view, name: 'leave', own: { load: 'tab', seconds: 30 } }],
+      'view', 'America/New_York', now);
+    const html = renderMinutes(old, { period: 'week', site: 'PUN NHL', visible: true }, true);
+    expect(html).toContain('Includes idle time');
+    expect(html).toContain('PUN NHL <b>30s');
+    expect(html).not.toContain('Partial data');
+    expect(html).not.toContain('minute-page');
+  });
+
   it('compares shares of all visitors and sustained visitors even when coverage differs', () => {
     const mixed = minutesOf([{ ...view, os: 'Mac OS X' }, report, { ...view, device: 'b', deviceName: 'iPhone' }],
       'view', 'America/New_York', now);

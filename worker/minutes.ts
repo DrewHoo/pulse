@@ -1,7 +1,7 @@
 import { groupBy, sumBy, uniq } from 'es-toolkit';
 import { addressOf } from './names';
 import { localMidnight, localNow } from './time';
-import { FOCUSED, type SiteEvent } from './visitors';
+import { FOCUSED, visitsByBrowser, type SiteEvent } from './visitors';
 
 // A browser earns time once, even across tabs. The two thresholds apply
 // separately to each site (including each PUN sport) in the chosen period.
@@ -53,11 +53,12 @@ export interface Minutes {
   dates: string[];
   today: SiteTime[];
   week: SiteTime[];
+  visible: { today: SiteTime[]; week: SiteTime[] };
 }
 
 interface Page { device: string; site: string; page: string; href: string }
 interface Interval extends Page { start: number; end: number; load: string }
-interface Time extends Page { day: number; ms: number }
+interface Time { device: string; site: string; day: number; ms: number; path?: Page }
 
 // The URL on a timing report may already be the next page. Match the old
 // path to a view in this load and take the label and link from that view.
@@ -132,15 +133,15 @@ function siteTime(site: string, seen: string[], times: Time[], first: number, ki
   const measured = totals.length;
   const ms = sumBy(totals, (n) => n);
   const days = groupBy(times, (t) => t.day);
-  const pages = Object.values(groupBy(times, (t) => t.page)).map((parts) => {
-    const { page, href } = parts[0]!;
+  const pages = Object.values(groupBy(times.filter(t => t.path), (t) => t.path!.page)).map((parts) => {
+    const { page, href } = parts[0]!.path!;
     const long = parts.filter((t) => five.has(t.device));
     return { page, href, ms: sumBy(parts, (t) => t.ms), fiveMs: sumBy(long, (t) => t.ms),
       fiveVisitors: uniq(long.map((t) => t.device)).length };
   });
   return {
     site, devices, visitors: visitors.length, measured, ms, twoDays,
-    fiveVisitors: five.size, fiveMs: sumBy(pages, (p) => p.fiveMs), topMs: totals.at(-1) ?? 0,
+    fiveVisitors: five.size, fiveMs: sumBy(times, t => five.has(t.device) ? t.ms : 0), topMs: totals.at(-1) ?? 0,
     medianMs: measured ? (totals[Math.floor((measured - 1) / 2)]! + totals[Math.floor(measured / 2)]!) / 2 : null,
     meanMs: measured ? ms / measured : null,
     days: Array.from({ length: 7 - first }, (_, i) => {
@@ -149,6 +150,46 @@ function siteTime(site: string, seen: string[], times: Time[], first: number, ki
     }),
     pages: pages.sort((a, b) => b.ms - a.ms || a.page.localeCompare(b.page)),
   };
+}
+
+// `leave` reports cumulative visible seconds, including idle time. Read
+// increases across visits, even for reports we can't credit to a visit.
+// There is no reliable per-path clock in this data.
+function timeInView(events: SiteEvent[], pageview: string, starts: number[], end: number): Time[] {
+  const times: Time[] = [];
+  for (const browser of visitsByBrowser(events.filter(e => e.at <= end), pageview)) {
+    const previous = new Map<string, number>();
+    const increase = new Map<SiteEvent, number>();
+    for (const e of browser.events) {
+      if (e.name !== 'leave') continue;
+      const { load, seconds } = e.own;
+      if (typeof load !== 'string' || !load || typeof seconds !== 'number' || !Number.isFinite(seconds)) continue;
+      const last = previous.get(load) ?? 0;
+      if (seconds <= last) continue;
+      previous.set(load, seconds);
+      increase.set(e, (seconds - last) * 1000);
+    }
+    for (const visit of browser.visits) {
+      const day = starts.filter(at => at <= visit[0]!.at).length - 1;
+      if (day < 0) continue;
+      const totals = new Map<string, number>();
+      for (const e of visit) {
+        if (e.name !== pageview) continue;
+        const view = pageOf(e);
+        if (view) totals.set(view.page.site, 0);
+      }
+      for (const e of visit) {
+        const ms = increase.get(e);
+        if (!ms) continue;
+        const site = pageOf(e)?.page.site;
+        if (site && totals.has(site)) totals.set(site, Math.min(30 * MINUTE, totals.get(site)! + ms));
+      }
+      for (const [site, ms] of totals) {
+        if (ms) times.push({ site, device: browser.device, day, ms });
+      }
+    }
+  }
+  return times;
 }
 
 export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now: Date): Minutes {
@@ -188,17 +229,18 @@ export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now
     splitOverlaps(browser, (page, from, to) => {
       starts.forEach((midnight, day) => {
         const ms = Math.min(to, starts[day + 1] ?? end) - Math.max(from, midnight);
-        if (ms > 0) times.push({ ...page, day, ms });
+        if (ms > 0) times.push({ site: page.site, device: page.device, path: page, day, ms });
       });
     });
   }
-  const period = (first: number) => {
+  const period = (first: number, parts: Time[]) => {
     const visitors = groupBy(seen.filter((v) => v.at >= starts[first]!), (v) => v.site);
-    const measured = groupBy(times.filter((t) => t.day >= first), (t) => t.site);
+    const measured = groupBy(parts.filter((t) => t.day >= first), (t) => t.site);
     return uniq([...Object.keys(visitors), ...Object.keys(measured)])
       .map((site) => siteTime(site, (visitors[site] ?? []).map((v) => v.device), measured[site] ?? [], first, kinds))
       .sort((a, b) => b.ms - a.ms || a.site.localeCompare(b.site));
   };
+  const visible = timeInView(events, pageview, starts, end);
   return { v: 1, fetchedAt: now.toISOString(), dates: starts.map((at) => localNow(tz, new Date(at)).date),
-    today: period(6), week: period(0) };
+    today: period(6, times), week: period(0, times), visible: { today: period(6, visible), week: period(0, visible) } };
 }

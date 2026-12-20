@@ -60,6 +60,8 @@ One person-minute is 60 seconds of measured use by one visitor. Two visitors usi
 
 ## The fourth screen
 
+Drew, Dec 20: keep the visits before Dec 20 available. Time in view uses the older reports across the whole selected period. The device comparison and the two thresholds use that clock too. Count increases in `leave.seconds` for each browser and load in order, including increases we discard because the visit had no matching site view. Credit the site on the report up to 30 minutes per site per visit. Count the visit on its start date. Keep the page list exclusive to Focused time. Both clocks use the same export and switching makes no request.
+
 Drew, Dec 20: Most visitors are on mobile. Are the people who spend five minutes on a site mostly on desktop? That affects which layout we design for. Show mobile and desktop minutes beside the site. Open it to compare each device's share of visitors, measured visitors, time, 5m+ visitors, their time and visitors on 2+ days. Compare the first two rows before drawing conclusions from the rest. Coverage can differ by device.
 
 Use the device and OS Mixpanel already sends on page views. Count recognized phones and tablets as mobile. An iPad that always identifies as a Mac can count as desktop. Keep unrecognized devices separate. Each browser belongs to one group across the export. An explicit mobile signal wins over a desktop OS. A dash means we got no time for that group.
