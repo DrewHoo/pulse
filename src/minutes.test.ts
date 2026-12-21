@@ -33,11 +33,14 @@ describe('minutes', () => {
   it('keeps the week and its pages local and marks the partial week', () => {
     const html = renderMinutes(data, { period: 'week', site: 'PUN NHL' }, false);
     expect(html).toContain('Partial data');
-    expect(html).toContain('2+ days');
-    expect(html).toContain('1 of 1 measured · top visitor 100%');
+    expect(html).toContain('Visitors active on 2+ days');
+    expect(html).toContain('Visitors with recorded time');
+    expect(html).toContain('Total minutes');
+    expect(html).toContain('Minutes from 5m+ visitors');
+    expect(html).toContain('Time recorded for 1 of 1 visitor · top visitor 100%');
     expect(html).toContain('href="https://puttingupnumbers.com/nhl/teams/bruins/"');
     expect(html).not.toContain('state=foo');
-    expect(html).toContain('0 of 1 measured');
+    expect(html).toContain('Time recorded for 0 of 1 visitor');
     expect(html).not.toContain('NaN');
   });
   it('opens the leading site alongside the desktop list and shows stale data', () => {

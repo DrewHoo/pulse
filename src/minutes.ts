@@ -41,17 +41,19 @@ function devices(s: SiteTime) {
   };
   return `<table class="minute-devices" aria-label="Visitors and minutes by device">
     <thead><tr><th>Device</th>${groups.map(([name]) => `<th scope="col">${name}</th>`).join('')}</tr></thead>
-    <tbody>${row('Visitors', 'visitors')}${row('Measured', 'measured')}${row('Time', 'ms')}
-    ${row('5m+ visitors', 'fiveVisitors')}${row('Their time', 'fiveMs')}
-    ${s.days.length === 7 ? row('2+ days', 'twoDays') : ''}</tbody>
+    <tbody>${row('Visitors', 'visitors')}${row('Visitors with recorded time', 'measured')}${row('Total minutes', 'ms')}
+    ${row('5m+ visitors', 'fiveVisitors')}${row('Minutes from 5m+ visitors', 'fiveMs')}
+    ${s.days.length === 7 ? row('Visitors active on 2+ days', 'twoDays') : ''}</tbody>
   </table><p class="foot">Percentages show each device’s share of the row. Mobile includes tablets.</p>`;
 }
+
+const coverage = (s: SiteTime) => `Time recorded for ${count(s.measured)} of ${count(s.visitors)} ${s.visitors === 1 ? 'visitor' : 'visitors'}`;
 
 function detail(s: SiteTime, dates: string[], wide: boolean) {
   const rest = s.pages.slice(3);
   return `<section class="minute-detail">
     ${wide ? `<h2>${esc(s.site)} <b>${s.measured ? total(s.ms) : '–'}</b></h2>` : ''}
-    ${wide && s.measured ? `<p class="lede">${count(s.measured)} of ${count(s.visitors)} visitors measured</p>` : ''}
+    ${wide && s.measured ? `<p class="lede">${coverage(s)}</p>` : ''}
     ${!s.measured ? `<p class="empty">Page views only. No time reported.</p>${devices(s)}` : `
     <div class="minute-summary">
       <span>Median <b>${perVisitor(s.medianMs)}</b></span>
@@ -64,7 +66,7 @@ function detail(s: SiteTime, dates: string[], wide: boolean) {
     <div class="minute-page captions"><span>Pages</span><span>Time</span><span>From 5m+ visitors</span></div>
     ${s.pages.slice(0, 3).map(pageRow).join('')}
     ${rest.length ? `<details data-key="pages ${esc(s.site)}"><summary class="more">Show ${count(rest.length)} more</summary>${rest.map(pageRow).join('')}</details>` : ''}
-    <p class="foot">Median and mean per measured visitor. The last column counts time on this page from visitors who spent at least five minutes anywhere on ${esc(s.site)}.</p>` :
+    <p class="foot">Median and mean include only visitors with recorded time. The last column counts time on this page from visitors who spent at least five minutes anywhere on ${esc(s.site)}.</p>` :
       '<p class="foot">Time in view covers the whole visit. Only focused time can break it down by page.</p>'}`}
   </section>`;
 }
@@ -93,7 +95,7 @@ export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, f
         ${week ? `<span>${s.measured ? count(s.twoDays) : '–'}</span>` : ''}
         <span class="avg">${perVisitor(s.medianMs)}</span><span class="avg">${perVisitor(s.meanMs)}</span>
       </span>
-      <span class="minute-meta"><span class="coverage">${count(s.measured)} of ${count(s.visitors)} measured${share}</span>
+      <span class="minute-meta"><span class="coverage">${coverage(s)}${share}</span>
       ${split ? `<span class="minute-split">${split}</span>` : ''}</span>
       <i style="width:${100 * s.ms / high}%"></i>
     </button>${selected && !wide ? detail(s, data.dates, wide) : ''}`;
