@@ -246,6 +246,14 @@ describe('visitors', () => {
 });
 
 describe('arrivals', () => {
+  it('counts one browser across PUN sports and keeps the sport on each landing', () => {
+    const pun = (device: string, hours: number, sport: string) => arrive(device, hours, {
+      sport, site: 'puttingupnumbers', url: `https://puttingupnumbers.com/${sport}/build/`, utmSource: 'chatgpt',
+    });
+    const { arrivals } = visitorsOf([pun('a', 1, 'nba'), pun('a', 3, 'nfl'), pun('b', 2, 'nba'), pun('c', 25, 'cfb')], [], VIEW, TZ, 'today', NOW);
+    expect(arrivals).toMatchObject([{ source: 'chatgpt', site: 'PUN', visitors: 2, earlier: 1, isNew: false,
+      landings: [{ page: '/nba/build', visitors: 2 }, { page: '/nfl/build', visitors: 1 }] }]);
+  });
   const reddit = { referrer: 'https://www.reddit.com/' };
   const arrive = (device: string, hoursAgo: number, more: Partial<SiteEvent> = {}, path = '/') =>
     ({ name: VIEW, at: NOW.getTime() - hoursAgo * 3_600_000, device, url: `${HT}${path}`, site: 'hostile-territory', own: {}, ...more });
@@ -389,7 +397,7 @@ describe('the pages assistants read', () => {
     expect(reads.map((r) => [r.assistant, r.site, r.fetches, r.earlier, r.isNew])).toEqual([
       ['ChatGPT', 'hostile territory', 3, 1, false],
       ['Claude', 'streak king', 1, 0, false],
-      ['Perplexity', 'PUN NFL', 1, 0, true],
+      ['Perplexity', 'PUN', 1, 0, true],
     ]);
     expect(reads[0]!.pages.map((p) => [p.page, p.fetches, p.isNew])).toEqual([['/coach/nick-saban', 2, false], ['/coach/kirby-smart', 1, true]]);
     expect(reads[1]!.pages[0]).toMatchObject({ page: '/longest-home-win-streaks', query: 't=alabama', fetches: 1, isNew: true });

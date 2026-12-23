@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/crawlers.yml', 'scripts/crawlers.mjs', 'worker/crawlers.ts', 'worker/time.ts']
+    paths: ['.github/workflows/crawlers.yml', 'scripts/crawlers.mjs', 'worker/crawlers.ts', 'worker/time.ts', 'worker/sports.ts']
 
 permissions:
   contents: read

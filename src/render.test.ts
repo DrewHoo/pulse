@@ -38,9 +38,10 @@ describe('the numbers screen\'s days', () => {
 });
 
 describe('the pages assistants read', () => {
-  it('keeps crawler requests separate from assistant reads and other sites', () => {
+  it('shows crawlers separately from assistant reads on Cloudflare sites', () => {
     const crawlers = { at: '2026-12-23T15:00:00Z', rows: [{ name: 'ClaudeBot', today: 5, week: 17000, bytes: 8500000, forbidden: 4 }] };
-    expect(render({ ...stats, crawlers })).not.toContain('ClaudeBot');
+    expect(render({ ...stats, crawlers })).toContain('ClaudeBot');
+    expect(render({ ...stats, crawlers, path: 'breathing-index' })).not.toContain('ClaudeBot');
     const html = render({ ...stats, crawlers, path: 'puttingupnumbers' });
     expect(html).toContain('403 Forbidden this week: ClaudeBot: 4');
     expect(html.indexOf('Crawlers')).toBeGreaterThan(html.indexOf('Read by AI'));

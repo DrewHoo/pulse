@@ -1,5 +1,5 @@
 import { countBy, uniq } from 'es-toolkit';
-import { DIRECT } from '../worker/names';
+import { addressOf, arrivalAddress, DIRECT } from '../worker/names';
 import { ago, duration, esc, topBar } from './render';
 import type { Arrival, EventTotal, Landing, PageRead, PageSeen, Read, Span, Visit, Visitor, Visitors } from './stats';
 
@@ -188,8 +188,10 @@ function pane(visitor: Visitor | undefined): string {
 // The screen
 // ---------------------------------------------------------------------------
 
-const landedOn = (v: Visit, l: LandingPicked) =>
-  v.source === l.source && v.landing.site === l.site && v.landing.page === l.page && v.landing.query === l.query;
+const landedOn = (v: Visit, l: LandingPicked) => {
+  const address = l.site === 'PUN' ? arrivalAddress(v.landing) : v.landing;
+  return v.source === l.source && address.site === l.site && address.page === l.page && address.query === l.query;
+};
 
 // The site chips: every site a listed visit landed on, with its visitors.
 function chips(visitors: Visitor[], lit: string | null): string {
@@ -236,9 +238,37 @@ function readRow(r: Read): string {
   </details>`;
 }
 
+function crawled(data: Visitors['crawlers'], earlier: string) {
+  if (data === undefined) return '';
+  const num = (n: number) => n.toLocaleString('en-US');
+  const rows = data?.rows.map(r => {
+    const pun = r.site === 'puttingupnumbers';
+    const base = pun ? 'https://puttingupnumbers.com' : 'https://drewhoover.com';
+    const site = pun ? 'PUN' : addressOf(`${base}/${r.site}/`, r.site).site;
+    const paths = r.paths.map(({ path, count }) => `
+      <a class="row landing" href="${base}${esc(path)}" target="_blank" rel="noopener noreferrer">
+        <span class="name">${esc(path)}</span><span class="n">${num(count)}</span><span class="w"></span>
+      </a>`).join('');
+    return `<details class="arrival crawl" data-key="crawl ${esc(r.agent)} ${esc(r.site)}">
+      <summary class="row">
+        <span class="name"><span class="src">${esc(r.agent)}</span> ${DOT} ${esc(site)}</span>
+        <span class="n">${num(r.count)}</span><span class="w">${num(r.earlier)}</span>
+      </summary>
+      ${r.forbidden ? `<p class="foot">${num(r.forbidden)} returned 403 Forbidden.</p>` : ''}
+      ${paths}
+    </details>`;
+  }) ?? [];
+  const rest = rows.slice(ARRIVALS_SHOWN);
+  return `
+    <header class="reads crawl"><h2>Crawled by Crawlers</h2><span class="n">reqs</span><span class="w">${earlier}</span></header>
+    ${rows.slice(0, ARRIVALS_SHOWN).join('') || `<div class="empty">${data ? 'no crawler requests' : 'Cloudflare unavailable'}</div>`}
+    ${rest.length ? `<details data-key="crawlers rest"><summary class="more">${rest.length} more</summary>${rest.join('')}</details>` : ''}
+    ${data ? `<p class="foot">Cloudflare estimates by user agent, including errors. Open a row for up to 10 top paths. Excludes Breathing Index. Updated ${ago(data.at)}.</p>` : ''}`;
+}
+
 function arrivals(s: Visitors): string {
   const reads = s.reads ?? []; // a worker older than the page sends none
-  if (s.arrivals.length === 0 && reads.length === 0) return '';
+  if (s.arrivals.length === 0 && reads.length === 0 && s.crawlers === undefined) return '';
   const words = SPAN_WORDS[s.span];
   const rows = s.arrivals.map(arrivalRow);
   const rest = rows.slice(ARRIVALS_SHOWN);
@@ -252,7 +282,7 @@ function arrivals(s: Visitors): string {
     ${reads.map(readRow).join('')}
     <p class="foot">Pages an assistant fetched to answer someone, by the site. Nobody visited, so no card below is one. A row opens to the pages.</p>`;
   return `
-  <section class="list arrivals">${arrived}${read}
+  <section class="list arrivals">${arrived}${read}${crawled(s.crawlers, words.earlier)}
   </section>`;
 }
 

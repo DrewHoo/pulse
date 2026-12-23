@@ -1,62 +1,66 @@
-import type { ShareRow } from './shape';
+import type { PathKey, ShareRow } from './shape';
+import type { Span } from './spans';
 
-// Keep user-triggered fetchers in Read by AI. These names match the user
-// agents Cloudflare exposes on plans without verified bot detection IDs.
-const agents = [
+// Keep user-triggered fetchers in Read by AI. Cloudflare groups requests by
+// user agent on plans without verified bot detection IDs.
+export const agents = [
   'GPTBot', 'OAI-SearchBot', 'ClaudeBot', 'Claude-SearchBot', 'PerplexityBot',
   'meta-externalagent', 'Bytespider', 'CCBot', 'Amazonbot', 'Googlebot', 'bingbot',
 ];
 
-interface Group {
+export interface Crawl {
+  agent: string;
+  site: string;
   count: number;
-  dimensions: { userAgent: string; datetimeHour: string; edgeResponseStatus: number };
-  sum: { edgeResponseBytes: number };
+  earlier: number;
+  bytes: number;
+  forbidden: number;
+  paths: { path: string; count: number }[];
 }
 
+export type CrawlCounts = { at: string } & Record<Span, Crawl[]>;
 export interface Crawlers {
   at: string;
   rows: (ShareRow & { bytes: number; forbidden: number })[];
 }
 
-export function crawlerRows(groups: Group[], midnight: number): Crawlers['rows'] {
-  const rows = new Map<string, Crawlers['rows'][number]>();
-  for (const { count, dimensions, sum } of groups) {
-    const name = agents.find(agent => dimensions.userAgent.includes(agent));
-    if (!name) continue;
-    const row = rows.get(name) ?? { name, today: 0, week: 0, bytes: 0, forbidden: 0 };
-    row.week += count;
-    if (Date.parse(dimensions.datetimeHour) >= midnight) row.today += count;
-    if (dimensions.edgeResponseStatus === 403) row.forbidden += count;
-    row.bytes += sum.edgeResponseBytes;
-    rows.set(name, row);
-  }
-  return [...rows.values()].sort((a, b) => b.week - a.week || a.name.localeCompare(b.name));
+interface Group {
+  count: number;
+  dimensions: { userAgent: string; edgeResponseStatus: number };
+  sum: { edgeResponseBytes: number };
 }
 
-export async function fetchCrawlers(token: string, at: Date, start: number, midnight: number): Promise<Crawlers> {
-  const query = `{
-    viewer { zones(filter: {zoneTag: "28621fd76535402fe542e5e8a1e1c547"}) {
-      httpRequestsAdaptiveGroups(limit: 5000, filter: {
-        requestSource: "eyeball", clientRequestHTTPHost: "puttingupnumbers.com",
-        datetime_geq: "${new Date(start).toISOString().slice(0, 19)}Z",
-        datetime_lt: "${at.toISOString().slice(0, 19)}Z",
-        OR: [${agents.map(agent => `{userAgent_like: "%${agent}%"}`).join(',')}]
-      }) {
-        count dimensions { userAgent datetimeHour edgeResponseStatus }
-        sum { edgeResponseBytes }
+export function crawlerRows(site: string, current: Group[], earlier: Group[]): Crawl[] {
+  const rows = new Map<string, Crawl>();
+  for (const { count, dimensions, sum } of current) {
+    const agent = agents.find(a => dimensions.userAgent.includes(a));
+    if (!agent) continue;
+    const row = rows.get(agent) ?? { agent, site, count: 0, earlier: 0, bytes: 0, forbidden: 0, paths: [] };
+    row.count += count;
+    if (dimensions.edgeResponseStatus === 403) row.forbidden += count;
+    row.bytes += sum.edgeResponseBytes;
+    rows.set(agent, row);
+  }
+  for (const { count, dimensions } of earlier) {
+    const row = rows.get(agents.find(a => dimensions.userAgent.includes(a)) ?? '');
+    if (row) row.earlier += count;
+  }
+  return [...rows.values()];
+}
+
+export function crawlerTotals(data: CrawlCounts, key: PathKey): Crawlers {
+  const rows = new Map<string, Crawlers['rows'][number]>();
+  for (const span of ['today', 'week'] as const) {
+    for (const r of data[span]) {
+      if (key !== 'all' && key !== r.site) continue;
+      const row = rows.get(r.agent) ?? { name: r.agent, today: 0, week: 0, bytes: 0, forbidden: 0 };
+      row[span] += r.count;
+      if (span === 'week') {
+        row.bytes += r.bytes;
+        row.forbidden += r.forbidden;
       }
-    } }
-  }`;
-  const response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query }), signal: AbortSignal.timeout(30000),
-  });
-  if (!response.ok) throw new Error(`Cloudflare analytics: ${response.status}`);
-  const result = await response.json() as {
-    data?: { viewer: { zones: { httpRequestsAdaptiveGroups: Group[] }[] } };
-    errors?: unknown[];
-  };
-  const groups = result.data?.viewer.zones[0]?.httpRequestsAdaptiveGroups;
-  if (result.errors?.length || !groups || groups.length >= 5000) throw new Error('Incomplete Cloudflare analytics');
-  return { at: at.toISOString(), rows: crawlerRows(groups, midnight) };
+      rows.set(r.agent, row);
+    }
+  }
+  return { at: data.at, rows: [...rows.values()].sort((a, b) => b.week - a.week || a.name.localeCompare(b.name)) };
 }

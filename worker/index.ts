@@ -49,7 +49,7 @@ import { ACTS, MEASURE_DAYS, MEASURES_JQL, measures, RESOLVE_SECONDS, SESSION_MI
 import { alertsRoute, check, isAlertsRoute, type AlertEnv, type Load } from './alerts';
 import { landingsOf } from './landings';
 import { minutesOf } from './minutes';
-import type { Crawlers } from './crawlers';
+import { crawlerTotals, type CrawlCounts } from './crawlers';
 import { numbersOf, WEEK_HOURS } from './numbers';
 import { addDays, localNow, offsetMs, type LocalNow } from './time';
 import { isSpan, type Span } from './spans';
@@ -295,6 +295,9 @@ async function eventsByDay(ctx: ExecutionContext, env: Env, days: string[]) {
 
 type Route = (url: URL, env: Env, ctx: ExecutionContext) => Promise<Response>;
 
+const crawls = (env: Env, date: string) =>
+  env.ALERTS?.get<CrawlCounts>(`crawls-${date}`, 'json').catch(() => null);
+
 const stats: Route = async (url, env, ctx) => {
   const asked = url.searchParams.get('path');
   if (asked !== null && !isPathKey(asked)) return json({ error: `unknown path filter: ${asked}` }, 400);
@@ -314,9 +317,7 @@ const stats: Route = async (url, env, ctx) => {
         ? cachedGroup<MeasureDays | null>(ctx, `measures-${now.date}`, MEASURES_SECONDS, () => fetchMeasures(client, now.date, siteUrl!), { retry: MEASURES_RETRY })
           .catch(() => null)
         : null,
-      pathKey === 'puttingupnumbers' && env.ALERTS
-        ? env.ALERTS.get<Crawlers>(`crawlers-${now.date}`, 'json').catch(() => null)
-        : undefined,
+      pathKey === 'breathing-index' ? undefined : crawls(env, now.date),
     ]);
     const previewRows = previews?.value ? previewsOf(previews.value, now.date) : null;
     const measureDays = measured?.value ?? null;
@@ -328,7 +329,7 @@ const stats: Route = async (url, env, ctx) => {
       redditLandings: fromReddit.filter((landing) => !siteUrl || landing.href.includes(siteUrl)),
     }, at);
     return json(
-      { ...numbers, crawlers, staleSince: days.staleSince },
+      { ...numbers, crawlers: crawlers && crawlerTotals(crawlers, pathKey), staleSince: days.staleSince },
       200, { 'x-pulse-cache': `${days.cache} previews=${previews ? cacheState(previews) : 'failed'}` },
     );
   } catch (e) {
@@ -342,9 +343,13 @@ const visitors: Route = async (url, env, ctx) => {
   const span: Span = asked ?? 'today';
   const at = new Date();
   try {
-    const days = await eventsByDay(ctx, env, exportDays(at, spanHours(span)));
+    const [days, data] = await Promise.all([
+      eventsByDay(ctx, env, exportDays(at, spanHours(span))),
+      crawls(env, localNow(env.MIXPANEL_TZ, at).date),
+    ]);
     return json(
-      { ...visitorsOf(days.events, days.fetches, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, span, at), staleSince: days.staleSince },
+      { ...visitorsOf(days.events, days.fetches, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, span, at),
+        crawlers: data && { at: data.at, rows: data[span] }, staleSince: days.staleSince },
       200, { 'x-pulse-cache': days.cache },
     );
   } catch (e) {
@@ -352,11 +357,11 @@ const visitors: Route = async (url, env, ctx) => {
   }
 };
 
-// The same week of days the numbers screen reads, so the screen costs no call of its own.
+// Minutes also needs the seventh completed day before today.
 const weekRoute = (shape: typeof landingsOf | typeof minutesOf): Route => async (_url, env, ctx) => {
   const at = new Date();
   try {
-    const days = await eventsByDay(ctx, env, exportDays(at, WEEK_HOURS));
+    const days = await eventsByDay(ctx, env, exportDays(at, shape === minutesOf ? WEEK_HOURS + 24 : WEEK_HOURS));
     return json(
       { ...shape(days.events, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, at), staleSince: days.staleSince },
       200, { 'x-pulse-cache': days.cache },

@@ -1,5 +1,6 @@
 import { ago, duration, esc, topBar } from './render';
 import type { Minutes, PageTime, SiteTime } from './stats';
+import { addDays } from '../worker/time';
 
 export interface MinutesView { period: 'today' | 'week'; site: string | null; visible?: boolean }
 
@@ -71,6 +72,22 @@ function detail(s: SiteTime, dates: string[], wide: boolean) {
   </section>`;
 }
 
+function headlines(data: Minutes, visible: boolean) {
+  const { today, week, completed } = visible ? data.visible : data;
+  const sum = (sites: SiteTime[]) => sites.reduce((n, s) => n + s.ms, 0);
+  const full = (completed ?? []).map((ms, i) => ({ ms, date: addDays(data.dates[0]!, i - 1) }))
+    .filter(d => visible || d.date > '2026-12-20');
+  const peak = full.reduce<typeof full[number] | undefined>((best, d) => !best || d.ms > best.ms ? d : best, undefined);
+  const average = full.reduce((n, d) => n + d.ms, 0) / full.length;
+  const day = peak && new Date(`${peak.date}T12:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return `<section class="strip minute-totals" aria-label="Minutes across all sites">
+    <div class="stat"><b>${total(sum(today))}</b><span>today<em>all sites</em></span></div>
+    <div class="stat"><b>${total(sum(week))}</b><span>7 days<em>incl. today</em></span></div>
+    <div class="stat"><b>${full.length ? total(average) : '–'}</b><span>daily avg<em>${full.length} full ${full.length === 1 ? 'day' : 'days'}</em></span></div>
+    <div class="stat"><b>${peak ? total(peak.ms) : '–'}</b><span>peak day<em>${day ?? ''}</em></span></div>
+  </section>`;
+}
+
 export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, failure = ''): string {
   const week = view.period === 'week';
   const visible = !!(view.visible && data.visible);
@@ -102,7 +119,7 @@ export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, f
   };
   const period = (key: MinutesView['period'], title: string) =>
     `<button type="button" data-period="${key}" aria-pressed="${view.period === key}" class="${view.period === key ? 'on' : ''}">${title}</button>`;
-  const partial = data.dates[week ? 0 : 6]! <= '2026-12-20';
+  const partial = data.dates[0]! <= '2026-12-20';
   return `${topBar('minutes', `<span id="ago">${ago(data.fetchedAt)}</span>`)}
     ${note ? `<p class="note">${esc(note)}</p>` : ''}
     <div class="minute-heading"><h1>Person-minutes</h1>
@@ -112,8 +129,9 @@ export function renderMinutes(data: Minutes, view: MinutesView, wide: boolean, f
       <button type="button" data-clock="focused" aria-pressed="${!visible}" class="${visible ? '' : 'on'}">Focused time</button>
       <button type="button" data-clock="visible" aria-pressed="${visible}" class="${visible ? 'on' : ''}">Time in view</button>
     </div><span>${esc(asOf)} ET</span></div>` : `<p class="lede">${esc(asOf)} ET</p>`}
+    ${headlines(data, visible)}
     <p class="lede">${visible ? 'Includes idle time. Up to 30 minutes per site per visit, counted on the day the visit started.' : 'Focused time pauses after 30s without input.'}</p>
-    ${partial && !visible ? '<p class="lede">Partial data. Focused time started Dec 20. For earlier visits, choose Time in view.</p>' : ''}
+    ${partial && !visible ? '<p class="lede">Partial data. Focused time started Dec 20. Daily average and peak use full days since then.</p>' : ''}
     <div class="minutes${week ? ' weekly' : ''}">
       <section>
         <div class="minute-grid captions"><span>Sites</span><span>Minutes</span><span>5m+</span>${week ? '<span>2+ days</span>' : ''}

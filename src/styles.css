@@ -188,6 +188,8 @@ button.more { display: block; width: 100%; margin-top: 6px; padding: 10px; backg
 
 .arrivals { margin-bottom: 12px; }
 .arrivals header, .arrivals .row { grid-template-columns: 1fr 34px 46px; }
+.arrivals header.crawl, .arrivals .crawl .row { grid-template-columns: 1fr 54px 56px; }
+.arrivals .landing .name { white-space: normal; overflow-wrap: anywhere; }
 .arrivals .row .n { color: var(--hi3); }
 .arrival[open] > summary .name { white-space: normal; }
 .landing { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; padding-left: 14px; font-size: 12px; }
@@ -332,6 +334,8 @@ main.wide { max-width: 1320px; }
 .minute-heading { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; }
 .minute-heading h1 { font-size: 20px; }
 .minute-heading .paths { margin: 0; }
+.minute-totals { margin: 12px 0; max-width: 650px; }
+.minute-totals .stat b { color: var(--hi3); font-size: clamp(15px, 4.5vw, 21px); }
 .minute-clocks { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--mute); font-size: 12px; }
 .minute-clocks .paths { margin: 0; }
 .minutes { --columns: minmax(0, 1fr) 62px 42px; font-size: 14px; }

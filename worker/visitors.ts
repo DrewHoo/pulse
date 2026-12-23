@@ -1,6 +1,6 @@
 import { groupBy, maxBy, sumBy, uniq, uniqBy } from 'es-toolkit';
 import { RESOLVE_SECONDS, SESSION_MINUTES } from './measures';
-import { addressOf, deviceName, placeName, sourceName, type Address } from './names';
+import { addressOf, arrivalAddress, deviceName, placeName, sourceName, type Address } from './names';
 import { aiFetcherName } from './shape';
 import { SPANS, type Span } from './spans';
 import { addDays, localMidnight } from './time';
@@ -272,6 +272,7 @@ export interface Visitors {
   visitors: Visitor[]; // latest event first
   arrivals: Arrival[];
   reads: Read[];
+  crawlers?: { at: string; rows: import('./crawlers').Crawl[] } | null;
   staleSince?: string | null; // set by index.ts when a day's events are the last good copy
 }
 
@@ -511,7 +512,7 @@ function arrivalsOf(arrived: Arrived[], from: number, to: number, span: Span): A
 // earlier, as arrivalsOf reads the visits.
 function readsOf(fetches: AiFetch[], from: number, to: number, span: Span): Read[] {
   const { comparedDaysBack, newAfterDays } = SPANS[span];
-  const read = fetches.map((f) => ({ at: f.at, assistant: aiFetcherName(f.assistant), page: addressOf(f.url, f.site, f.sport) }));
+  const read = fetches.map((f) => ({ at: f.at, assistant: aiFetcherName(f.assistant), page: arrivalAddress(addressOf(f.url, f.site, f.sport)) }));
   type Fetched = (typeof read)[number];
   const between = (start: number, end: number) => read.filter((f) => f.at >= start && f.at <= end);
   const assistantAndSite = (f: Fetched) => `${f.assistant}\n${f.page.site}`;
@@ -574,7 +575,7 @@ export function visitorsOf(
     span,
     fetchedAt: now.toISOString(),
     visitors: visitors.sort((a, b) => b.visits[0]!.end - a.visits[0]!.end),
-    arrivals: arrivalsOf(arrivedOf(browsers, pageview), from, to, span),
+    arrivals: arrivalsOf(arrivedOf(browsers, pageview).map(a => ({ ...a, landing: arrivalAddress(a.landing) })), from, to, span),
     reads: readsOf(fetches, from, to, span),
   };
 }

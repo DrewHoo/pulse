@@ -1,5 +1,6 @@
 import { groupBy, sumBy, uniq } from 'es-toolkit';
 import { addressOf } from './names';
+import { sports } from './sports';
 import { localMidnight, localNow } from './time';
 import { FOCUSED, visitsByBrowser, type SiteEvent } from './visitors';
 
@@ -53,7 +54,8 @@ export interface Minutes {
   dates: string[];
   today: SiteTime[];
   week: SiteTime[];
-  visible: { today: SiteTime[]; week: SiteTime[] };
+  completed?: number[]; // total milliseconds on each of the preceding seven dates
+  visible: { today: SiteTime[]; week: SiteTime[]; completed?: number[] };
 }
 
 interface Page { device: string; site: string; page: string; href: string }
@@ -69,12 +71,13 @@ function pageOf(e: SiteEvent, path?: string) {
   if (path !== undefined) url.pathname = path;
   const href = url.origin + url.pathname;
   const segment = url.pathname.split('/')[1];
-  // A project can leave its registered `site` in storage for the index or blog.
-  const site = url.hostname === 'drewhoover.com' && segment !== e.site ? undefined : e.site;
+  const drew = url.hostname.replace(/^www\./, '') === 'drewhoover.com';
   // The home registers NBA. A sport's path also wins over another tab's
   // persisted sport. European clubs has a different slug than its sport.
   const sport = segment === 'european-clubs' ? 'soccer' : segment;
-  const name = addressOf(href, site, sport);
+  const name = drew && !sports.includes(segment ?? '')
+    ? { site: 'drewhoover.com', page: url.pathname.replace(/\/+$/, '') || '/' }
+    : addressOf(href, drew ? segment : e.site, sport);
   const key = JSON.stringify([e.device, e.own.load, name.site, href.replace(/\/+$/, '')]);
   return { key, page: { device: e.device, site: name.site, page: name.page, href } };
 }
@@ -144,7 +147,7 @@ function siteTime(site: string, seen: string[], times: Time[], first: number, ki
     fiveVisitors: five.size, fiveMs: sumBy(times, t => five.has(t.device) ? t.ms : 0), topMs: totals.at(-1) ?? 0,
     medianMs: measured ? (totals[Math.floor((measured - 1) / 2)]! + totals[Math.floor(measured / 2)]!) / 2 : null,
     meanMs: measured ? ms / measured : null,
-    days: Array.from({ length: 7 - first }, (_, i) => {
+    days: Array.from({ length: 8 - first }, (_, i) => {
       const parts = days[first + i];
       return parts ? sumBy(parts, (t) => t.ms) : null;
     }),
@@ -193,7 +196,7 @@ function timeInView(events: SiteEvent[], pageview: string, starts: number[], end
 }
 
 export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now: Date): Minutes {
-  const starts = Array.from({ length: 7 }, (_, i) => localMidnight(tz, now, 6 - i));
+  const starts = Array.from({ length: 8 }, (_, i) => localMidnight(tz, now, 7 - i));
   const end = now.getTime();
   const seen: { site: string; device: string; at: number }[] = [];
   const views = new Map<string, Page>();
@@ -240,7 +243,11 @@ export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now
       .map((site) => siteTime(site, (visitors[site] ?? []).map((v) => v.device), measured[site] ?? [], first, kinds))
       .sort((a, b) => b.ms - a.ms || a.site.localeCompare(b.site));
   };
-  const visible = timeInView(events, pageview, starts, end);
-  return { v: 1, fetchedAt: now.toISOString(), dates: starts.map((at) => localNow(tz, new Date(at)).date),
-    today: period(6, times), week: period(0, times), visible: { today: period(6, visible), week: period(0, visible) } };
+  function clock(parts: Time[]) {
+    const completed = Array<number>(7).fill(0);
+    for (const { day, ms } of parts) if (day < 7) completed[day] = completed[day]! + ms;
+    return { today: period(7, parts), week: period(1, parts), completed };
+  }
+  return { v: 1, fetchedAt: now.toISOString(), dates: starts.slice(1).map((at) => localNow(tz, new Date(at)).date),
+    ...clock(times), visible: clock(timeInView(events, pageview, starts, end)) };
 }

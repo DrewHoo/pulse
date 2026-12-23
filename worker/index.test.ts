@@ -87,17 +87,17 @@ const pageview = (device: string, hoursAgo: number, url: string, more: Record<st
 });
 
 describe('the numbers screen', () => {
-  it('reads the current New York date’s crawler totals only for Putting Up Numbers', async () => {
-    const crawlers = { at: new Date().toISOString(), rows: [] };
+  it('reads the current New York date’s crawler totals for Cloudflare sites', async () => {
+    const crawlers = { at: new Date().toISOString(), today: [], week: [], '24h': [] };
     const get = vi.fn(async () => JSON.parse(JSON.stringify(crawlers)));
     const withCounts = { ...env, ALERTS: { get, put: vi.fn() } };
     const request = (path: string) => new Request(`https://drewhoover.com/pulse/api/stats?path=${path}`,
       { headers: { authorization: 'Bearer test-token' } });
-    await settled(await worker.fetch(request('cfb-streak-king'), withCounts, ctx));
+    await settled(await worker.fetch(request('breathing-index'), withCounts, ctx));
     expect(get).not.toHaveBeenCalled();
     const res = await settled(await worker.fetch(request('puttingupnumbers'), withCounts, ctx));
-    expect(get).toHaveBeenCalledWith(`crawlers-${new Date().toLocaleDateString('en-CA', { timeZone: env.MIXPANEL_TZ })}`, 'json');
-    expect(await res.json()).toMatchObject({ crawlers });
+    expect(get).toHaveBeenCalledWith(`crawls-${new Date().toLocaleDateString('en-CA', { timeZone: env.MIXPANEL_TZ })}`, 'json');
+    expect(await res.json()).toMatchObject({ crawlers: { at: crawlers.at, rows: [] } });
   });
 
   it('asks the export for a week, one UTC day a call, real users only', async () => {
@@ -358,7 +358,7 @@ describe('the minutes screen', () => {
     headers: { authorization: `Bearer ${token}` },
   }), env, ctx).then(settled);
 
-  it('shares Landings’ days for both periods and refreshes only the expired day', async () => {
+  it('adds one completed day to Landings’ days and refreshes only the expired day', async () => {
     expect((await get('minutes', 'wrong')).status).toBe(401);
     expect(calls).toHaveLength(0);
     const url = 'https://drewhoover.com/cfb-streak-king/';
@@ -369,10 +369,10 @@ describe('the minutes screen', () => {
     await get('landings');
     const answer = await get('minutes');
     expect(await answer.json()).toMatchObject({ week: [{ site: 'streak king', ms: 30_000 }] });
-    expect(calls).toHaveLength(weekDays());
+    expect(calls).toHaveLength(weekDays() + 1);
     for (const k of store.keys()) if (k.includes(`/events-${utcDay(0)}`)) store.delete(k);
     await get('minutes');
-    expect(exports()).toHaveLength(weekDays() + 1);
+    expect(exports()).toHaveLength(weekDays() + 2);
     expect(queries()).toHaveLength(0);
   });
 });

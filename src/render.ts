@@ -138,7 +138,7 @@ function aiReads(rows: ShareRow[]): string {
   </section>`;
 }
 
-function crawlers(data: Stats['crawlers']): string {
+function crawlers(data: Stats['crawlers'], all: boolean): string {
   if (data === undefined) return '';
   const rows = data?.rows ?? [];
   const peak = Math.max(1, ...rows.map(r => r.week));
@@ -153,7 +153,7 @@ function crawlers(data: Stats['crawlers']): string {
   return `<section class="list crawlers">
     <header><h2>Crawlers</h2><span class="n">today</span><span class="w">7d</span><span class="v">MB 7d</span></header>
     ${body || `<div class="empty">${data ? 'no crawler requests this week' : 'Cloudflare unavailable'}</div>`}
-    ${data ? `<p class="foot">Cloudflare estimates by user agent, including errors. Updated ${esc(new Date(data.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>` : ''}
+    ${data ? `<p class="foot">Cloudflare estimates by user agent, including errors. MB is megabytes sent over 7 days.${all ? ' Excludes Breathing Index.' : ''} Updated ${esc(new Date(data.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>` : ''}
     ${denied ? `<p class="foot">403 Forbidden this week: ${denied}.</p>` : ''}
   </section>`;
 }
@@ -321,7 +321,7 @@ export function render(s: Stats, note = '', path: PathKey = s.path, alert = ''):
     ${list('Referrers', s.referrers)}
     ${list('AI assistants', s.ai ?? [], 'no AI referrals this week', 'By utm_source, else referrer. ChatGPT and Perplexity tag their links and send no referrer.')}
     ${s.aiReads ? aiReads(s.aiReads) : ''}
-    ${path === 'puttingupnumbers' ? crawlers(s.crawlers) : ''}
+    ${path === 'breathing-index' ? '<p class="foot">Breathing Index runs outside Cloudflare. Crawler counts are unavailable.</p>' : crawlers(s.crawlers, path === 'all')}
     ${path === 'puttingupnumbers' ? list('Sports', s.sports ?? [], 'nothing this week') : ''}
     ${list('Pages', s.pages)}
     ${shares(s.shares)}

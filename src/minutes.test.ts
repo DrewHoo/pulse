@@ -9,6 +9,13 @@ const report = { ...view, name: 'focused time', own: { load: 'tab', page: '/nhl/
 const data = minutesOf([view, report, { ...view, url: 'https://drewhoover.com/blog/' }], 'view', 'America/New_York', now);
 
 describe('minutes', () => {
+  it('shows all-site totals, average and peak for the active clock', () => {
+    const dates = ['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'];
+    const html = renderMinutes({ ...data, dates, completed: [0, 0, 0, 420000, 0, 0, 0] }, { period: 'week', site: null }, true);
+    expect(html).toContain('1m</b><span>daily avg');
+    expect(html).toContain('7m</b><span>peak day<em>Dec 27');
+    expect(html).toContain('25s</b><span>today');
+  });
   it('shows time in view with its own caveat and no focused pages', () => {
     const old = minutesOf([view, { ...view, name: 'leave', own: { load: 'tab', seconds: 30 } }],
       'view', 'America/New_York', now);
@@ -48,6 +55,6 @@ describe('minutes', () => {
     expect(html).toContain('Using data from');
     expect(html).toContain('<h2>PUN NHL <b>25s</b>');
     expect(html).not.toContain('2+ days');
-    expect(html).not.toContain('Partial data');
+    expect(html).toContain('Partial data');
   });
 });

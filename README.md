@@ -26,11 +26,12 @@ devices. Mixpanel's APIs can't read a custom property, so `worker/shape.ts`
 writes the rules out (`realWhere` for the export, `REAL_JQL` for the three
 numbers), and a change to VisitorType has to land there too. The link previews are bots' fetches and stay as they
 are.
-On Putting Up Numbers, Crawlers shows estimates from Cloudflare for the user
+On Numbers, Crawlers shows estimates from Cloudflare for the user
 agents in `worker/crawlers.ts`. It counts requests (including errors), response
 MB and 403s over the same seven local dates as Read by AI. It sends nothing to
 Mixpanel. `crawlers.yml` runs `scripts/crawlers.mjs` twice an hour with the
-deploy token (Zone Analytics Read on puttingupnumbers.com and KV Edit).
+deploy token (Zone Analytics Read on puttingupnumbers.com and drewhoover.com,
+and KV Edit). Breathing Index is hosted outside Cloudflare and has no counts.
 The Worker reads only the totals from its ALERTS namespace. Each New York
 date has its own key, so the list is unavailable between midnight and the
 first successful refresh. The time on the list is when the query ran.
@@ -102,10 +103,15 @@ order. Above the cards, Arrivals counts the span's visits by source and
 site, beside the same hours yesterday (`yday`), the 24 hours before
 (`prev 24h`) or the week before (`prev wk`), and marks a source or a landing
 page as new when the two days before, or the week before, had no arrival like
-it. Under Arrivals, Read by AI counts the
+it. Arrivals counts a browser once per source across all PUN sports. The
+expanded paths keep the sport, as in `/nba/build`. Read by AI counts the
 pages an assistant fetched to answer someone (the share workers' `ai fetch`)
 by assistant and site the same way, and a row opens to the pages, each a link.
 A fetch is a server's request, so it is nobody's visit and no card is one.
+Crawled by Crawlers shows request estimates by crawler and site, compared
+with the same span earlier. Expand a row for its ten most requested paths.
+The totals include errors and assets. The sport paths in `worker/sports.ts`
+identify separate sites on drewhoover.com. Blog has its own filter on Numbers.
 The list shows 150 cards and a button for
 150 more. From 1000px wide the screen is
 columns, and the opened visitor reads in a pane beside the list.
@@ -199,7 +205,11 @@ last check in a KV namespace bound as `ALERTS`.
 
 `?v=minutes` opens today. `&minutes=week` includes the previous six Eastern
 dates. Tap a site to see the pages its visitors spent time on. Each PUN sport
-gets its own row. A visitor is a browser. The 5m+ column counts browsers with
+gets its own row. On drewhoover.com the sports sites have separate rows and
+the rest share one, with full paths. Today's total and the seven days including
+today follow the selected clock. Daily average and peak cover the preceding
+seven complete Eastern dates, excluding dates before focused time had a full
+day of reporting. A visitor is a browser. The 5m+ column counts browsers with
 five minutes across the site's pages. The 2+ days column counts browsers with
 a minute on each of at least two dates.
 
@@ -210,7 +220,7 @@ date. A visible tab can be idle. Only Focused time has a page breakdown.
 
 `worker/minutes.ts` matches `focused time` to a page view by browser, load,
 site and path. It counts overlapping intervals once and splits at midnight.
-`/pulse/api/minutes` reads the same cached days as Landings. Both periods
+`/pulse/api/minutes` reads Landings' cached days plus one earlier day. Both periods
 and all the page details come back together.
 
 Keep `site/src/focusedTime.ts` in PUN and `src/scripts/focusedTime.ts` in

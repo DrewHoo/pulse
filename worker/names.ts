@@ -54,6 +54,14 @@ export function addressOf(href: string, site?: string, sport?: string): Address 
   return { site: label, page, query: decoded(url.search), href };
 }
 
+/** Arrivals group the sports together. Keep the sport in the path so /nba/build
+ * and /nfl/build still open different sets of visits. */
+export function arrivalAddress(address: Address): Address {
+  if (!address.site.startsWith('PUN ')) return address;
+  const page = new URL(address.href).pathname.replace(/\/+$/, '') || '/';
+  return { ...address, site: 'PUN', page };
+}
+
 export const DIRECT = 'direct';
 
 /**

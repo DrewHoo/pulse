@@ -15,6 +15,22 @@ function report(v: SiteEvent, start: number, ms: number): SiteEvent {
 const minutes = (v: SiteEvent, n: number) => Array.from({ length: n }, (_, i) => report(v, v.at + i * 60_000, 60_000));
 
 describe('person-minutes', () => {
+  it('keeps blog posts and other personal pages under one site with full paths', () => {
+    const events = ['/blog/one/', '/blog/two/', '/camera-guide/'].flatMap((path, i) => {
+      const v = { ...view('a', path, midnight + 60000 * i), site: 'camera-guide', url: `https://drewhoover.com${path}` };
+      return [v, ...minutes(v, 1)];
+    });
+    expect(read(events).today).toMatchObject([{ site: 'drewhoover.com', visitors: 1, ms: 180000,
+      pages: [{ page: '/blog/one' }, { page: '/blog/two' }, { page: '/camera-guide' }] }]);
+  });
+
+  it('keeps the seventh completed date out of the seven days including today', () => {
+    const old = view('old', '/nba/', midnight - 7 * 86400000);
+    const recent = view('recent', '/nhl/', midnight - 86400000);
+    const result = read([old, ...minutes(old, 2), recent, ...minutes(recent, 1)]);
+    expect(result.completed).toEqual([120000, 0, 0, 0, 0, 0, 60000]);
+    expect(result.week).toMatchObject([{ site: 'PUN NHL', ms: 60000 }]);
+  });
   it('reports older visible time separately, counting only increases across visits and no invented pages', () => {
     const old = { ...view('reader', '/cfb/', midnight - 2 * 86_400_000), own: {}, os: 'Windows' };
     const leave = (seconds: number, minutes: number) => ({ ...old, name: 'leave',
@@ -65,7 +81,7 @@ describe('person-minutes', () => {
       const v = { ...view('x'), site: i ? site : 'hostile-territory', url: `https://drewhoover.com/${site}/` };
       return [v, report(v, midnight + i * 1000, 1000)];
     });
-    expect(read(events).today.map(s => s.site)).toEqual(['blog', 'hostile territory', 'streak king']);
+    expect(read(events).today.map(s => s.site)).toEqual(['drewhoover.com', 'hostile territory', 'streak king']);
   });
 
   it('counts each browser across its pages and dates, then qualifies its pages separately for each period', () => {
