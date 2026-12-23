@@ -29,10 +29,11 @@ are.
 On Putting Up Numbers, Crawlers shows estimates from Cloudflare for the user
 agents in `worker/crawlers.ts`. It counts requests (including errors), response
 MB and 403s over the same seven local dates as Read by AI. It sends nothing to
-Mixpanel. The Worker needs `CLOUDFLARE_ANALYTICS_TOKEN` with Zone Analytics
-Read on puttingupnumbers.com. Without it the list stays hidden. The Worker
-caches the answer for 30 minutes and retries a failure after five minutes,
-keeping the last answer with its original time.
+Mixpanel. `crawlers.yml` runs `scripts/crawlers.mjs` twice an hour with the
+deploy token (Zone Analytics Read on puttingupnumbers.com and KV Edit).
+The Worker reads only the totals from its ALERTS namespace. Each New York
+date has its own key, so the list is unavailable between midnight and the
+first successful refresh. The time on the list is when the query ran.
 
 From 1000px wide the numbers screen is three columns: today's numbers over two
 of them, the three numbers or the first list beside them, and the lists three

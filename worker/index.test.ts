@@ -87,6 +87,19 @@ const pageview = (device: string, hoursAgo: number, url: string, more: Record<st
 });
 
 describe('the numbers screen', () => {
+  it('reads the current New York date’s crawler totals only for Putting Up Numbers', async () => {
+    const crawlers = { at: new Date().toISOString(), rows: [] };
+    const get = vi.fn(async () => JSON.parse(JSON.stringify(crawlers)));
+    const withCounts = { ...env, ALERTS: { get, put: vi.fn() } };
+    const request = (path: string) => new Request(`https://drewhoover.com/pulse/api/stats?path=${path}`,
+      { headers: { authorization: 'Bearer test-token' } });
+    await settled(await worker.fetch(request('cfb-streak-king'), withCounts, ctx));
+    expect(get).not.toHaveBeenCalled();
+    const res = await settled(await worker.fetch(request('puttingupnumbers'), withCounts, ctx));
+    expect(get).toHaveBeenCalledWith(`crawlers-${new Date().toLocaleDateString('en-CA', { timeZone: env.MIXPANEL_TZ })}`, 'json');
+    expect(await res.json()).toMatchObject({ crawlers });
+  });
+
   it('asks the export for a week, one UTC day a call, real users only', async () => {
     const res = await stats('?path=cfb-streak-king');
     expect(res.status).toBe(200);

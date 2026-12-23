@@ -1,4 +1,3 @@
-import { localMidnight } from './time';
 import type { ShareRow } from './shape';
 
 // Keep user-triggered fetchers in Read by AI. These names match the user
@@ -34,12 +33,12 @@ export function crawlerRows(groups: Group[], midnight: number): Crawlers['rows']
   return [...rows.values()].sort((a, b) => b.week - a.week || a.name.localeCompare(b.name));
 }
 
-export async function fetchCrawlers(token: string, tz: string, at: Date): Promise<Crawlers> {
+export async function fetchCrawlers(token: string, at: Date, start: number, midnight: number): Promise<Crawlers> {
   const query = `{
     viewer { zones(filter: {zoneTag: "28621fd76535402fe542e5e8a1e1c547"}) {
       httpRequestsAdaptiveGroups(limit: 5000, filter: {
         requestSource: "eyeball", clientRequestHTTPHost: "puttingupnumbers.com",
-        datetime_geq: "${new Date(localMidnight(tz, at, 6)).toISOString().slice(0, 19)}Z",
+        datetime_geq: "${new Date(start).toISOString().slice(0, 19)}Z",
         datetime_lt: "${at.toISOString().slice(0, 19)}Z",
         OR: [${agents.map(agent => `{userAgent_like: "%${agent}%"}`).join(',')}]
       }) {
@@ -50,7 +49,7 @@ export async function fetchCrawlers(token: string, tz: string, at: Date): Promis
   }`;
   const response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query }), signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({ query }), signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) throw new Error(`Cloudflare analytics: ${response.status}`);
   const result = await response.json() as {
@@ -59,5 +58,5 @@ export async function fetchCrawlers(token: string, tz: string, at: Date): Promis
   };
   const groups = result.data?.viewer.zones[0]?.httpRequestsAdaptiveGroups;
   if (result.errors?.length || !groups || groups.length >= 5000) throw new Error('Incomplete Cloudflare analytics');
-  return { at: at.toISOString(), rows: crawlerRows(groups, localMidnight(tz, at)) };
+  return { at: at.toISOString(), rows: crawlerRows(groups, midnight) };
 }
