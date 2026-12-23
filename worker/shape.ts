@@ -38,6 +38,7 @@ export interface RedditRow {
 }
 
 export interface Stats {
+  crawlers?: import('./crawlers').Crawlers | null;
   v: 6;
   path: PathKey;
   fetchedAt: string;

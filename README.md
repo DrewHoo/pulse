@@ -26,6 +26,14 @@ devices. Mixpanel's APIs can't read a custom property, so `worker/shape.ts`
 writes the rules out (`realWhere` for the export, `REAL_JQL` for the three
 numbers), and a change to VisitorType has to land there too. The link previews are bots' fetches and stay as they
 are.
+On Putting Up Numbers, Crawlers shows estimates from Cloudflare for the user
+agents in `worker/crawlers.ts`. It counts requests (including errors), response
+MB and 403s over the same seven local dates as Read by AI. It sends nothing to
+Mixpanel. The Worker needs `CLOUDFLARE_ANALYTICS_TOKEN` with Zone Analytics
+Read on puttingupnumbers.com. Without it the list stays hidden. The Worker
+caches the answer for 30 minutes and retries a failure after five minutes,
+keeping the last answer with its original time.
+
 From 1000px wide the numbers screen is three columns: today's numbers over two
 of them, the three numbers or the first list beside them, and the lists three
 to a row.

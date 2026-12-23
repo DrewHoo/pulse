@@ -49,12 +49,14 @@ import { ACTS, MEASURE_DAYS, MEASURES_JQL, measures, RESOLVE_SECONDS, SESSION_MI
 import { alertsRoute, check, isAlertsRoute, type AlertEnv, type Load } from './alerts';
 import { landingsOf } from './landings';
 import { minutesOf } from './minutes';
+import { fetchCrawlers, type Crawlers } from './crawlers';
 import { numbersOf, WEEK_HOURS } from './numbers';
 import { addDays, localNow, offsetMs, type LocalNow } from './time';
 import { isSpan, type Span } from './spans';
 import { exportDays, landingsFrom, readExported, spanHours, visitorsOf, type Exported } from './visitors';
 
 export interface Env extends AlertEnv {
+  CLOUDFLARE_ANALYTICS_TOKEN?: string;
   MIXPANEL_SERVICE_ACCOUNT?: string; // secret: "<username>:<secret>" of a Mixpanel service account
   PULSE_TOKEN?: string;              // secret: the bearer token the page and the widget send
   MIXPANEL_PROJECT_ID: string;
@@ -209,7 +211,7 @@ async function fetchPreviews(c: Client, today: string): Promise<Previews> {
 // export each have a marker of their own (`limit`), since Mixpanel lists
 // their limits apart.
 const BACKOFF_SECONDS = 600;
-type Limit = 'query' | 'export';
+type Limit = 'query' | 'export' | 'cloudflare';
 
 interface Kept<T> { at: string; value: T }
 type Group<T> = { value: T; hit: boolean; staleSince: string | null };
@@ -304,7 +306,8 @@ const stats: Route = async (url, env, ctx) => {
   const now = localNow(env.MIXPANEL_TZ, at);
   const client: Client = { env, run: pool(4), limited: false };
   try {
-    const [days, previews, measured] = await Promise.all([
+    const token = env.CLOUDFLARE_ANALYTICS_TOKEN;
+    const [days, previews, measured, crawlers] = await Promise.all([
       eventsByDay(ctx, env, exportDays(at, WEEK_HOURS)),
       // neither of these is the screen's failure, or what its stale note reports: each draws as no answer without a copy
       cachedGroup<Previews | null>(ctx, `previews-${now.date}`, SLOW_SECONDS, () => fetchPreviews(client, now.date), { retry: PREVIEWS_RETRY })
@@ -313,6 +316,11 @@ const stats: Route = async (url, env, ctx) => {
         ? cachedGroup<MeasureDays | null>(ctx, `measures-${now.date}`, MEASURES_SECONDS, () => fetchMeasures(client, now.date, siteUrl!), { retry: MEASURES_RETRY })
           .catch(() => null)
         : null,
+      pathKey === 'puttingupnumbers' && token
+        ? cachedGroup<Crawlers | null>(ctx, `crawlers-${now.date}`, SLOW_SECONDS,
+          () => fetchCrawlers(token, env.MIXPANEL_TZ, at), { retry: 300, limit: 'cloudflare' })
+          .then(group => group.value).catch(() => null)
+        : undefined,
     ]);
     const previewRows = previews?.value ? previewsOf(previews.value, now.date) : null;
     const measureDays = measured?.value ?? null;
@@ -324,7 +332,7 @@ const stats: Route = async (url, env, ctx) => {
       redditLandings: fromReddit.filter((landing) => !siteUrl || landing.href.includes(siteUrl)),
     }, at);
     return json(
-      { ...numbers, staleSince: days.staleSince },
+      { ...numbers, crawlers, staleSince: days.staleSince },
       200, { 'x-pulse-cache': `${days.cache} previews=${previews ? cacheState(previews) : 'failed'}` },
     );
   } catch (e) {

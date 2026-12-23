@@ -138,6 +138,26 @@ function aiReads(rows: ShareRow[]): string {
   </section>`;
 }
 
+function crawlers(data: Stats['crawlers']): string {
+  if (data === undefined) return '';
+  const rows = data?.rows ?? [];
+  const peak = Math.max(1, ...rows.map(r => r.week));
+  const body = rows.map(r => `
+    <div class="row">
+      <span class="name"><i class="bar" style="width:${Math.round(r.week / peak * 100)}%"></i>${esc(r.name)}</span>
+      <span class="n">${fmt(r.today)}</span>
+      <span class="w">${fmt(r.week)}</span>
+      <span class="v">${r.bytes > 0 && r.bytes < 500000 ? '&lt;1' : fmt(Math.round(r.bytes / 1e6))}</span>
+    </div>`).join('');
+  const denied = rows.filter(r => r.forbidden).map(r => `${esc(r.name)}: ${fmt(r.forbidden)}`).join(', ');
+  return `<section class="list crawlers">
+    <header><h2>Crawlers</h2><span class="n">today</span><span class="w">7d</span><span class="v">MB 7d</span></header>
+    ${body || `<div class="empty">${data ? 'no crawler requests this week' : 'Cloudflare unavailable'}</div>`}
+    ${data ? `<p class="foot">Cloudflare estimates by user agent, including errors. Updated ${esc(new Date(data.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>` : ''}
+    ${denied ? `<p class="foot">403 Forbidden this week: ${denied}.</p>` : ''}
+  </section>`;
+}
+
 // The link previews come from the Query API apart from the rest of the screen.
 const NO_ANSWER = "Mixpanel didn't answer; trying again in half an hour";
 
@@ -301,6 +321,7 @@ export function render(s: Stats, note = '', path: PathKey = s.path, alert = ''):
     ${list('Referrers', s.referrers)}
     ${list('AI assistants', s.ai ?? [], 'no AI referrals this week', 'By utm_source, else referrer. ChatGPT and Perplexity tag their links and send no referrer.')}
     ${s.aiReads ? aiReads(s.aiReads) : ''}
+    ${path === 'puttingupnumbers' ? crawlers(s.crawlers) : ''}
     ${path === 'puttingupnumbers' ? list('Sports', s.sports ?? [], 'nothing this week') : ''}
     ${list('Pages', s.pages)}
     ${shares(s.shares)}

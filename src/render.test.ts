@@ -38,6 +38,14 @@ describe('the numbers screen\'s days', () => {
 });
 
 describe('the pages assistants read', () => {
+  it('keeps crawler requests separate from assistant reads and other sites', () => {
+    const crawlers = { at: '2026-12-23T15:00:00Z', rows: [{ name: 'ClaudeBot', today: 5, week: 17000, bytes: 8500000, forbidden: 4 }] };
+    expect(render({ ...stats, crawlers })).not.toContain('ClaudeBot');
+    const html = render({ ...stats, crawlers, path: 'puttingupnumbers' });
+    expect(html).toContain('403 Forbidden this week: ClaudeBot: 4');
+    expect(html.indexOf('Crawlers')).toBeGreaterThan(html.indexOf('Read by AI'));
+    expect(render({ ...stats, crawlers: null, path: 'puttingupnumbers' })).toContain('Cloudflare unavailable');
+  });
   it('lists them under the AI assistants, with no visitors column', () => {
     const html = render(stats);
     expect(html).toContain('<h2>Read by AI</h2>');
