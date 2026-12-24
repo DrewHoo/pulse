@@ -1,8 +1,7 @@
 import { groupBy, sumBy, uniq } from 'es-toolkit';
-import { addressOf } from './names';
-import { sports } from './sports';
+import { focusedTime, pageOf, pageViews, type Page } from './focusedTime';
 import { localMidnight, localNow } from './time';
-import { FOCUSED, visitsByBrowser, type SiteEvent } from './visitors';
+import { visitsByBrowser, type SiteEvent } from './visitors';
 
 // A browser earns time once, even across tabs. The two thresholds apply
 // separately to each site (including each PUN sport) in the chosen period.
@@ -58,54 +57,7 @@ export interface Minutes {
   visible: { today: SiteTime[]; week: SiteTime[]; completed?: number[] };
 }
 
-interface Page { device: string; site: string; page: string; href: string }
-interface Interval extends Page { start: number; end: number; load: string }
 interface Time { device: string; site: string; day: number; ms: number; path?: Page }
-
-// The URL on a timing report may already be the next page. Match the old
-// path to a view in this load and take the label and link from that view.
-function pageOf(e: SiteEvent, path?: string) {
-  let url: URL;
-  try { url = new URL(e.url); } catch { return null; }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-  if (path !== undefined) url.pathname = path;
-  const href = url.origin + url.pathname;
-  const segment = url.pathname.split('/')[1];
-  const drew = url.hostname.replace(/^www\./, '') === 'drewhoover.com';
-  // The home registers NBA. A sport's path also wins over another tab's
-  // persisted sport. European clubs has a different slug than its sport.
-  const sport = segment === 'european-clubs' ? 'soccer' : segment;
-  const name = drew && !sports.includes(segment ?? '')
-    ? { site: 'drewhoover.com', page: url.pathname.replace(/\/+$/, '') || '/' }
-    : addressOf(href, drew ? segment : e.site, sport);
-  const key = JSON.stringify([e.device, e.own.load, name.site, href.replace(/\/+$/, '')]);
-  return { key, page: { device: e.device, site: name.site, page: name.page, href } };
-}
-
-// Newer starts take precedence until they end. An older report can still
-// have time left after a shorter one inside it. Exact repeats add nothing.
-function splitOverlaps(intervals: Interval[], credit: (page: Page, start: number, end: number) => void) {
-  const stack: Interval[] = [];
-  let cursor = 0;
-  function advance(until: number) {
-    while (stack.length && cursor < until) {
-      const current = stack.at(-1)!;
-      const end = Math.min(until, current.end);
-      if (end > cursor) {
-        credit(current, cursor, end);
-        cursor = end;
-      }
-      if (current.end <= cursor) stack.pop();
-    }
-  }
-  for (const interval of intervals.sort((a, b) => a.start - b.start || a.site.localeCompare(b.site)
-    || a.href.localeCompare(b.href) || a.load.localeCompare(b.load))) {
-    advance(interval.start);
-    stack.push(interval);
-    cursor = interval.start;
-  }
-  advance(Infinity);
-}
 
 function siteTime(site: string, seen: string[], times: Time[], first: number, kinds: Map<string, Device>): SiteTime {
   const byBrowser = groupBy(times, (t) => t.device);
@@ -199,43 +151,22 @@ export function minutesOf(events: SiteEvent[], pageview: string, tz: string, now
   const starts = Array.from({ length: 8 }, (_, i) => localMidnight(tz, now, 7 - i));
   const end = now.getTime();
   const seen: { site: string; device: string; at: number }[] = [];
-  const views = new Map<string, Page>();
+  const views = pageViews(events, pageview, end);
   const kinds = new Map<string, Device>();
-  for (const e of events) {
-    if (e.name !== pageview || e.at > end) continue;
-    const view = pageOf(e);
-    if (!view) continue;
+  for (const { event: e, page } of views) {
     // Keep a browser's whole total together. A positive mobile signal
     // wins if a tablet also identified itself as a Mac.
     const kind = deviceOf(e);
     if (kind === 'Mobile' || (kind === 'Desktop' && !kinds.has(e.device))) kinds.set(e.device, kind);
-    seen.push({ site: view.page.site, device: e.device, at: e.at });
-    if (typeof e.own.load === 'string' && e.own.load) views.set(view.key, view.page);
+    seen.push({ site: page.site, device: e.device, at: e.at });
   }
-  const intervals: Interval[] = [];
-  let unmatched = 0;
-  for (const e of events) {
-    if (e.name !== FOCUSED) continue;
-    const { start, ms, page, load } = e.own;
-    if (typeof load !== 'string' || !load) continue;
-    if (typeof start !== 'number' || !Number.isSafeInteger(start) || typeof ms !== 'number' ||
-      !Number.isInteger(ms) || ms <= 0 || ms > MINUTE || typeof page !== 'string' || !page.startsWith('/')) continue;
-    if (start >= end || start + ms <= starts[0]!) continue;
-    const report = pageOf(e, page);
-    const view = report && views.get(report.key);
-    if (!view) { unmatched++; continue; }
-    intervals.push({ ...view, load, start, end: Math.min(start + ms, end) });
-  }
-  if (unmatched) console.info(`focused time: ${unmatched} reports without a matching view`);
   const times: Time[] = [];
-  for (const browser of Object.values(groupBy(intervals, (t) => t.device))) {
-    splitOverlaps(browser, (page, from, to) => {
-      starts.forEach((midnight, day) => {
-        const ms = Math.min(to, starts[day + 1] ?? end) - Math.max(from, midnight);
-        if (ms > 0) times.push({ site: page.site, device: page.device, path: page, day, ms });
-      });
+  focusedTime(events, views, starts[0]!, end, (page, from, to) => {
+    starts.forEach((midnight, day) => {
+      const ms = Math.min(to, starts[day + 1] ?? end) - Math.max(from, midnight);
+      if (ms > 0) times.push({ site: page.site, device: page.device, path: page, day, ms });
     });
-  }
+  });
   const period = (first: number, parts: Time[]) => {
     const visitors = groupBy(seen.filter((v) => v.at >= starts[first]!), (v) => v.site);
     const measured = groupBy(parts.filter((t) => t.day >= first), (t) => t.site);

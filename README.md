@@ -103,11 +103,16 @@ A **visitor** is a browser, the events that share Mixpanel's `$device_id`. A
 among them. A visitor is listed when a visit of theirs has a page view in the
 span, which is how the numbers screen counts a day's visitors, so the two
 screens say the same number. A card is
-one visitor: the site, time in view and how far down the page got, the place,
+one visitor: the site, time in view, focused time in parentheses when reported,
+how far down the page got, the place,
 the device and where the visit came from, then its pages and the filters and
 events on them. A tap opens the card (`&d=<id>`) to every page as a link to
 the live address, every event name with its values, and the visit's events in
-order. Above the cards, Arrivals counts the span's visits by source and
+order. The card shows the latest visit's times. Earlier visits show their
+own times. Visitors uses the same focused intervals as Minutes. When a tab
+views the same path in multiple visits, the closest of those visits gets
+the interval. A timing report never extends a visit.
+Above the cards, Arrivals counts the span's visits by source and
 site, beside the same hours yesterday (`yday`), the 24 hours before
 (`prev 24h`) or the week before (`prev wk`), and marks a source or a landing
 page as new when the two days before, or the week before, had no arrival like

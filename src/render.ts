@@ -24,6 +24,10 @@ export function duration(seconds: number): string {
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 
+export function durationMs(ms: number): string {
+  return ms > 0 && ms < 1000 ? '&lt;1s' : duration(Math.round(ms / 1000));
+}
+
 export function ago(fetchedAt: string, now: Date = new Date()): string {
   const s = Math.max(0, Math.round((now.getTime() - new Date(fetchedAt).getTime()) / 1000));
   if (s < 60) return 'just now';

@@ -1,4 +1,4 @@
-import { ago, duration, esc, topBar } from './render';
+import { ago, durationMs, esc, topBar } from './render';
 import type { Minutes, PageTime, SiteTime } from './stats';
 import { addDays } from '../worker/time';
 
@@ -7,9 +7,7 @@ export interface MinutesView { period: 'today' | 'week'; site: string | null; vi
 const count = (n: number) => n.toLocaleString('en-US');
 const total = (ms: number) => ms >= 60_000 ? `${count(Math.round(ms / 60_000))}m` : perVisitor(ms);
 function perVisitor(ms: number | null): string {
-  if (ms === null) return '–';
-  if (ms > 0 && ms < 1000) return '&lt;1s';
-  return duration(Math.round(ms / 1000));
+  return ms === null ? '–' : durationMs(ms);
 }
 
 function days(site: SiteTime, dates: string[]) {

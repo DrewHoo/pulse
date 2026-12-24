@@ -261,10 +261,35 @@ describe('visitors', () => {
     expect(visitors[1]!.visits[0]!.views).toBe(2);
   });
 
-  it('keeps focused time out of cards and the gap between visits', () => {
+  it('ignores a focused time report without a matching view', () => {
     const events = [visit('a', 50), visit('a', 10)];
     const read = (es: SiteEvent[]) => visitorsOf(es, [], VIEW, TZ, 'today', NOW);
     expect(read([...events, visit('a', 30, { name: 'focused time' })])).toEqual(read(events));
+  });
+
+  it('credits a reused tab once per interval without changing visit boundaries or event counts', () => {
+    const page = (ago: number) => visit('a', ago, { own: { load: 'tab' } });
+    const focus = (ago: number, ms: number) => visit('a', ago, { name: 'focused time',
+      own: { load: 'tab', page: '/hostile-territory/', start: minutesAgo(ago) - ms, ms } });
+    const leave = visit('a', 10, { name: 'leave', own: { load: 'tab', seconds: 2394, scroll: 100 } });
+    const events = [page(50), focus(49, 12_000), focus(30, 3000), focus(10, 2000), leave, page(5), focus(4, 5000)];
+    const { visitors } = visitorsOf(events.reverse(), [], VIEW, TZ, 'today', NOW);
+    expect(visitors[0]?.visits).toMatchObject([
+      { start: minutesAgo(10), end: minutesAgo(5), seconds: 2394, focusedMs: 7000, eventCount: 2, eventTotals: [] },
+      { start: minutesAgo(50), end: minutesAgo(50), seconds: 0, focusedMs: 15_000, eventCount: 1, onePage: true },
+    ]);
+  });
+
+  it('counts overlapping tabs once and ignores other browsers, paths and loads', () => {
+    const a = visit('a', 2, { own: { load: 'tab' } });
+    const b = visit('a', 2, { own: { load: 'other' } }, '/b');
+    const focus = (load: string, path: string, offset = 0) => visit('a', 1, { name: 'focused time',
+      own: { load, page: `/hostile-territory${path}`, start: a.at + offset, ms: 10_000 } });
+    const r = focus('tab', '/');
+    const events = [a, b, r, r, focus('other', '/b', 5000), focus('tab', '/b', 20_000),
+      focus('absent', '/', 30_000), { ...focus('tab', '/', 40_000), device: 'z' }];
+    const { visitors } = visitorsOf(events, [], VIEW, TZ, 'today', NOW);
+    expect(visitors).toMatchObject([{ id: 'a', visits: [{ focusedMs: 15_000, eventCount: 2 }] }]);
   });
 
   it('splits a browser\'s events into visits at a gap of thirty minutes, latest first', () => {

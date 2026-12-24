@@ -1,5 +1,6 @@
-import { groupBy, maxBy, sumBy, uniq, uniqBy } from 'es-toolkit';
+import { groupBy, maxBy, minBy, sumBy, uniq, uniqBy } from 'es-toolkit';
 import { crawlerPattern, groupedCrawls, ignored, MIN_CRAWL, PASSIVE, patterns, type DirectVisit } from './bots';
+import { FOCUSED, focusedTime, pageViews } from './focusedTime';
 import { RESOLVE_SECONDS, SESSION_MINUTES } from './measures';
 import { addressOf, arrivalAddress, deviceName, placeName, sourceName, type Address } from './names';
 import { aiFetcherName } from './shape';
@@ -24,12 +25,8 @@ const DAY_MS = 24 * HOUR_MS;
 const VISIT_GAP_MS = SESSION_MINUTES * 60_000;
 const PASSING_MS = RESOLVE_SECONDS * 1000;
 
-// The one event the summary knows by name, beside the page view: the sites
-// send it as the tab hides, with the running totals for one page load.
+// The sites send this as the tab hides, with the running totals for one page load.
 const LEAVE = 'leave';
-// A timing report can arrive while the reader is sitting still. It must
-// never extend a visit, appear as an action or change an alert's source.
-export const FOCUSED = 'focused time';
 
 type Value = string | number | boolean;
 
@@ -206,6 +203,7 @@ export interface Visit {
   landing: Address;      // its first page, whose site is the visit's site
   left: Address;         // its last page
   seconds: number;       // time in view: what its `leave`s reported, else its last event minus its first
+  focusedMs?: number;    // absent when no matching focused time was reported
   scroll: number | null; // the deepest scroll a `leave` reported, in percent; null when none came
   taps: number;
   views: number;         // page views, the passing ones among them
@@ -638,6 +636,28 @@ function readsOf(fetches: AiFetch[], from: number, to: number, span: Span): Read
   return reads.sort((a, b) => b.fetches - a.fetches || a.assistant.localeCompare(b.assistant) || a.site.localeCompare(b.site));
 }
 
+// Split visits before counting time. A report can arrive after the last
+// action, or just before a leave. When the same tab viewed the same path
+// in multiple visits, credit the closest matching visit once.
+function focusedByVisit(events: SiteEvent[], pageview: string, end: number, browsers: ReturnType<typeof visitsByBrowser>) {
+  const visitOfView = new Map<SiteEvent, SiteEvent[]>();
+  for (const { visits } of browsers) {
+    for (const visit of visits) {
+      for (const e of visit) if (e.name === pageview) visitOfView.set(e, visit);
+    }
+  }
+  const totals = new Map<SiteEvent[], number>();
+  focusedTime(events, pageViews(events, pageview, end), 0, end, (interval, from, to) => {
+    const view = minBy(interval.views, e => {
+      const visit = visitOfView.get(e)!;
+      return Math.max(0, visit[0]!.at - interval.end, interval.start - visit.at(-1)!.at);
+    })!;
+    const visit = visitOfView.get(view)!;
+    totals.set(visit, (totals.get(visit) ?? 0) + to - from);
+  });
+  return totals;
+}
+
 /**
  * The hours an answer for `span` reaches back: the window at its longest (a
  * day can be 25 hours, the night the clocks go back), the hours compared with
@@ -664,9 +684,11 @@ export function visitorsOf(
   const { days, fromMidnight } = SPANS[span];
   const from = fromMidnight ? localMidnight(tz, now, days - 1) : to - days * DAY_MS;
   const browsers = visitsByBrowser(events, pageview);
+  const focused = focusedByVisit(events, pageview, to, browsers);
   const visitors = browsers.flatMap(({ events: ofBrowser, visits }) => {
     const inWindow = visits.filter((visit) => visit.some((e) => e.name === pageview && e.at >= from)).reverse();
-    return inWindow.length > 0 ? [visitorOf(ofBrowser, inWindow.map((visit) => visitOf(visit, pageview)))] : [];
+    const summaries = inWindow.map(visit => ({ ...visitOf(visit, pageview), focusedMs: focused.get(visit) }));
+    return summaries.length ? [visitorOf(ofBrowser, summaries)] : [];
   });
   return {
     v: 2,

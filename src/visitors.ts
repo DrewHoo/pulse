@@ -1,6 +1,6 @@
 import { countBy, uniq } from 'es-toolkit';
 import { addressOf, arrivalAddress, DIRECT } from '../worker/names';
-import { ago, duration, esc, topBar } from './render';
+import { ago, duration, durationMs, esc, topBar } from './render';
 import type { Arrival, EventTotal, Landing, PageRead, PageSeen, Read, Span, Visit, Visitor, Visitors } from './stats';
 
 // The visitors screen: the count, a chip a site, the arrivals, and a card a
@@ -57,11 +57,13 @@ const sourceWords = (source: string) => (source === DIRECT ? DIRECT : `<span cla
 const from = (source: string) => (source === DIRECT ? DIRECT : `from ${sourceWords(source)}`);
 const isNew = (flag: boolean) => (flag ? ' <mark>new</mark>' : '');
 
-// "1m 2s · 50%", the seconds marked ~ when no leave measured them.
+// "1m 2s (28s) · 50%". A tab can report focus before its first leave.
 function timeInView(v: Visit): string {
-  if (v.seconds <= 0) return '';
   const measured = v.scroll !== null;
-  return dotted([`${duration(v.seconds)}${measured ? '' : '~'}`, measured ? `${v.scroll}%` : '']);
+  const visible = v.seconds > 0 ? `${duration(v.seconds)}${measured ? '' : '~'}` : '';
+  const focused = v.focusedMs ? `<strong class="focused" title="Focused time">(${durationMs(v.focusedMs)})</strong>` : '';
+  if (!visible && !focused) return '';
+  return dotted([[visible, focused].filter(Boolean).join(' '), measured ? `${v.scroll}%` : '']);
 }
 
 // ---------------------------------------------------------------------------
@@ -333,7 +335,7 @@ export function renderVisitors(s: Visitors, view: VisitorsView, failure = ''): s
   <div class="columns">
   ${arrivals(s)}
   <section class="people">
-    <h2>Visitors, latest first</h2>
+    <h2>Visitors, latest first <span>Time in view <strong class="focused">(focused time)</strong></span></h2>
     ${landing === null ? '' : `<button type="button" class="narrowed" data-landing="">${from(landing.source)} ${ARROW} ${esc(landing.site)} ${esc(landing.page)}${landing.query ? `?${esc(landing.query)}` : ''} <span class="x">✕</span></button>`}
     ${shown.length === 0 ? `<div class="empty">nobody ${site !== null || landing !== null ? 'matches' : words.nobody}</div>` : shown.slice(0, view.cards).map((visitor) => card(visitor, view)).join('')}
     ${left <= 0 ? '' : `<button type="button" class="more" data-more>show ${Math.min(left, CARDS_SHOWN)} more of ${left}</button>`}
