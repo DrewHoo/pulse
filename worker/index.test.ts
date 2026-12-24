@@ -3,7 +3,7 @@ import worker, { type Env } from './index';
 import type { Landings } from './landings';
 import { MEASURES_JQL, type Measures } from './measures';
 import { WEEK_HOURS } from './numbers';
-import { realWhere, type Stats } from './shape';
+import type { Stats } from './shape';
 import { exportDays, spanHours, type Visitors } from './visitors';
 
 // The worker against a stand-in Mixpanel: every call is recorded, an export
@@ -100,13 +100,13 @@ describe('the numbers screen', () => {
     expect(await res.json()).toMatchObject({ crawlers: { at: crawlers.at, rows: [] } });
   });
 
-  it('asks the export for a week, one UTC day a call, real users only', async () => {
+  it('asks for browser and assistant events before deciding which visits were crawls', async () => {
     const res = await stats('?path=cfb-streak-king');
     expect(res.status).toBe(200);
     expect(exports()).toHaveLength(weekDays());
     for (const u of exports()) {
       expect(u.searchParams.get('to_date')).toBe(u.searchParams.get('from_date'));
-      expect(u.searchParams.get('where')).toBe(realWhere);
+      expect(u.searchParams.get('where')).toBe('(defined(properties["$device_id"]) or defined(properties["assistant"]))');
     }
   });
 
@@ -262,7 +262,7 @@ describe('the visitors screen', () => {
     },
   });
 
-  it('asks the export for one UTC day a call, real users only, and nothing of the Query API', async () => {
+  it('asks the export for one UTC day a call and nothing of the Query API', async () => {
     const res = await visitors();
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(exports().length);
@@ -272,7 +272,7 @@ describe('the visitors screen', () => {
     for (const u of exports()) {
       expect(u.host).toBe('data.mixpanel.invalid');
       expect(u.searchParams.get('to_date')).toBe(u.searchParams.get('from_date'));
-      expect(u.searchParams.get('where')).toBe(realWhere);
+      expect(u.searchParams.get('where')).toContain('defined(properties["$device_id"])');
       expect(u.searchParams.get('time_in_ms')).toBe('true');
     }
   });
@@ -357,6 +357,30 @@ describe('the minutes screen', () => {
   const get = (screen: string, token = 'test-token') => worker.fetch(new Request(`https://drewhoover.com/pulse/api/${screen}`, {
     headers: { authorization: `Bearer ${token}` },
   }), env, ctx).then(settled);
+
+  it('joins UTC days before excluding a crawl from all four screens', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T00:05:00Z') });
+    try {
+      const url = 'https://puttingupnumbers.com/cfb/teams/a/';
+      const props = { $os: 'Windows', $browser: 'Chrome', $browser_version: 146, $screen_width: 1920, $screen_height: 1080 };
+      const start = Date.now() - 6 * 60_000;
+      const reader = pageview('a', 0.1, url, { ...props, load: 'read' });
+      const other = pageview('b', 0.1, url, { ...props, load: 'other' });
+      exported = [reader, other,
+        JSON.stringify({ event: 'leave', properties: { ...JSON.parse(reader).properties, time: Date.now(), taps: 2 } }),
+        JSON.stringify({ event: 'focused time', properties: { ...JSON.parse(other).properties, time: Date.now(),
+          start, ms: 30_000, page: '/cfb/teams/a/' } }),
+        pageview('test', 0.1, url, { $city: 'North Haven' }),
+        pageview('declared', 0.1, url, { user_agent: 'GPTBot' }),
+      ].join('\n');
+      expect(await (await get('visitors')).json()).toMatchObject({
+        visitors: [{ id: 'a' }], anonymous: [{ site: 'PUN', visits: 1, earlier: 0 }],
+      });
+      expect(await (await get('stats?path=all')).json()).toMatchObject({ totals: { today: 1, todayVisitors: 1 } });
+      expect(await (await get('landings')).json()).toMatchObject({ sites: [{ visits: 1 }] });
+      expect(await (await get('minutes')).json()).toMatchObject({ week: [{ visitors: 1, ms: 0 }] });
+    } finally { vi.useRealTimers(); }
+  });
 
   it('adds one completed day to Landings’ days and refreshes only the expired day', async () => {
     expect((await get('minutes', 'wrong')).status).toBe(401);

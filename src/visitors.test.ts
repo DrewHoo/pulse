@@ -27,6 +27,21 @@ describe('the visitors screen\'s span', () => {
     expect(html).toContain('prev 24h');
     expect(html).toContain('https://drewhoover.com/cfb-streak-king/');
   });
+
+  it('keeps anonymous visits and their reason available when Cloudflare is unavailable', () => {
+    const data = answer('week');
+    data.crawlers = null;
+    data.anonymous = [{ browser: 'Windows Chrome 146', site: 'PUN', visits: 57, earlier: 3, reason: 'Direct at 1920×1080.',
+      paths: [{ path: '/cfb/teams/a/', href: 'https://puttingupnumbers.com/cfb/teams/a/', visits: 2 }] }];
+    const html = renderVisitors(data, view('week'));
+    expect(html).toContain('Named crawlers</h3><span class="n">reqs');
+    expect(html).toContain('Cloudflare unavailable');
+    expect(html).toContain('Anonymous crawlers</h3><span class="n">visits');
+    expect(html).toContain('prev wk');
+    expect(html).toContain('57</span><span class="w">3');
+    expect(html).toContain('Direct at 1920×1080.');
+    expect(html).toContain('href="https://puttingupnumbers.com/cfb/teams/a/"');
+  });
   // Drew, 2026-11-29: a "last 24hrs" view beside "since midnight" and "7 days"
   it('offers since midnight, 24 hrs and 7 days, in that order, the chosen one lit', () => {
     const html = renderVisitors(answer('24h'), view('24h'));

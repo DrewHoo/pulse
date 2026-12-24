@@ -8,8 +8,8 @@ export interface Series {
   data: { series: string[]; values: Record<string, Record<string, number>> };
 }
 
-// The link previews, from the Query API: the share worker's events are a
-// bot's, so the export's real-users-only days don't hold them.
+// The Query API counts link previews. The share worker sends those
+// without a browser or an assistant, so the export skips them.
 export interface Previews {
   shares: Series; // the share worker's link previews, by the app that fetched them
   reddit: Series; // Reddit's fetches of a Streak King link, by URL and hour (redditWhere)
@@ -126,85 +126,6 @@ export const siteName = (key: PathKey): string => {
   const url = pathUrl(key);
   return url ? url.slice(0, url.indexOf('/')) : 'drewhoover.com';
 };
-
-// Who counts: real users only, as the project's VisitorType custom property
-// (5925272) sorts them. Not one of Drew's devices (his browsers' device ids,
-// or the agent test browsers in North Haven), and not a bot: a bot in the id
-// or the user agent, a framed load, or one of the screens only a scraper has.
-// Each screen rule was checked against the export before it went in, and
-// dropped no visitor who tapped or opened a second page:
-// - 800x600, and the headless Mac at 1440x900 that crawled PUN from 2026-11-03;
-// - 1366x1366 and 2000x2000, no real screen's size (2026-11-04), and the
-//   iPhone reading as browser Mozilla from m.facebook.com, Meta checking links;
-// - Linux at 1920x1080 anywhere, or at 1280x1280 (2026-12-05: 85 visits in 16
-//   days, every one a single page; some send a Google referrer Search Console
-//   has no click for, some come from Google's data centers);
-// - Windows at 2560x1600 (2026-12-05: Chrome 133 to 142 when 158 was current,
-//   a new country each visit, walking Streak King's sitemap in order);
-// - Windows at 1920x1080 in Singapore or China (2026-12-05: one PUN page, 0 to 6 s).
-// - Direct Windows Chrome on PUN at 1280x1200 or on Streak King at 1920x1080
-//   with the versions below (2026-12-17: 544 devices in a week, one view
-//   each, no taps). Other Chrome versions on that common screen had readers.
-// The Query API can't read a custom property (a filter on one matches
-// nothing), so the rules are written out here, once as a segmentation `where`
-// and once as JQL's test. A change to VisitorType in Mixpanel has to land here too.
-export const DREW_DEVICES = [
-  '$device:ae22fd94-5828-45fb-98e5-23b169eb81de', '$device:4513f587-5d83-432a-b833-6f10cf4de1c9',
-  '$device:b29ebd6b-5a2d-4cb6-b159-9f95d1b8c1f6', '$device:8d931490-3f86-48af-92c3-f3f4f0c75ccf',
-  '$device:c6939433-8d2f-407d-9416-a32a7b3f8ea6', '$device:e25cd636-ae66-4d9e-95a4-9ec046ee3959',
-];
-export const DREW_CITY = 'North Haven';
-export const SCRAPER_COUNTRIES = ['SG', 'CN'];
-const SCRAPER_CHROME = [133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 146, 150, 156];
-export const BOT_ID = ['bot', 'crawler'];
-export const BOT_AGENT = [
-  'bot', 'crawl', 'spider', 'slurp', 'headless', 'externalagent', 'externalhit', 'lighthouse',
-  'python', 'curl/', 'wget', 'phantom', 'puppeteer', 'playwright', 'selenium',
-];
-
-const prop = (name: string) => `properties["${name}"]`;
-const anyIn = (words: string[], text: string) => words.map((w) => `"${w}" in lower(${text})`).join(' or ');
-const screen = (w: number, h: number) => `${prop('$screen_width')} == ${w} and ${prop('$screen_height')} == ${h}`;
-export const realWhere = `not (${[
-  `${prop('$distinct_id')} in ${JSON.stringify(DREW_DEVICES)}`,
-  `${prop('$city')} == "${DREW_CITY}"`,
-  `(defined(${prop('$distinct_id')}) and (${anyIn(BOT_ID, prop('$distinct_id'))}))`,
-  `(defined(${prop('user_agent')}) and (${anyIn(BOT_AGENT, prop('user_agent'))}))`,
-  `${prop('framed')} == true`,
-  `(${screen(800, 600)})`,
-  `(${prop('$os')} == "Mac OS X" and ${screen(1440, 900)})`,
-  `(${screen(1366, 1366)})`,
-  `(${screen(2000, 2000)})`,
-  `(${prop('$browser')} == "Mozilla" and ${prop('$referring_domain')} == "m.facebook.com")`,
-  `(${prop('$os')} == "Linux" and ((${screen(1920, 1080)}) or (${screen(1280, 1280)})))`,
-  `(${prop('$os')} == "Windows" and ${screen(2560, 1600)})`,
-  `(${prop('$os')} == "Windows" and ${screen(1920, 1080)} and ${prop('mp_country_code')} in ${JSON.stringify(SCRAPER_COUNTRIES)})`,
-  `(${prop('$os')} == "Windows" and ${prop('$browser')} == "Chrome" and not defined(${prop('$referring_domain')}) and (` +
-    `(${screen(1280, 1200)} and "://puttingupnumbers.com/" in ${prop('$current_url')}) or ` +
-    `(${screen(1920, 1080)} and "://drewhoover.com/cfb-streak-king/" in ${prop('$current_url')} and ${prop('$browser_version')} in ${JSON.stringify(SCRAPER_CHROME)})))`,
-].join(' or ')})`;
-
-// The same test for JQL, which gets the lists as params (index.ts).
-export const REAL_JQL = `function real(e) {
-  var p = e.properties, id = String(e.distinct_id || ''), ua = String(p.user_agent || '').toLowerCase();
-  var has = function (text, words) { for (var i = 0; i < words.length; i++) if (text.indexOf(words[i]) >= 0) return true; return false; };
-  if (params.drewDevices.indexOf(id) >= 0 || p.$city === params.drewCity) return false;
-  if (has(id.toLowerCase(), params.botId) || has(ua, params.botAgent) || p.framed === true) return false;
-  var w = p.$screen_width, h = p.$screen_height;
-  if (w === 800 && h === 600) return false;
-  if (p.$os === 'Mac OS X' && w === 1440 && h === 900) return false;
-  if ((w === 1366 && h === 1366) || (w === 2000 && h === 2000)) return false;
-  if (p.$browser === 'Mozilla' && p.$referring_domain === 'm.facebook.com') return false;
-  if (p.$os === 'Linux' && ((w === 1920 && h === 1080) || (w === 1280 && h === 1280))) return false;
-  if (p.$os === 'Windows' && w === 2560 && h === 1600) return false;
-  if (p.$os === 'Windows' && w === 1920 && h === 1080 && params.scraperCountries.indexOf(p.mp_country_code) >= 0) return false;
-  if (p.$os === 'Windows' && p.$browser === 'Chrome' && p.$referring_domain == null) {
-    var url = String(p.$current_url || '');
-    if (w === 1280 && h === 1200 && url.indexOf('://puttingupnumbers.com/') >= 0) return false;
-    if (w === 1920 && h === 1080 && url.indexOf('://drewhoover.com/cfb-streak-king/') >= 0 && ${JSON.stringify(SCRAPER_CHROME)}.indexOf(p.$browser_version) >= 0) return false;
-  }
-  return true;
-}`;
 
 export const rank = (rows: Row[]) => rows
   .sort((a, b) => b.visitors - a.visitors || b.today - a.today || b.week - a.week || a.name.localeCompare(b.name))

@@ -238,9 +238,15 @@ function readRow(r: Read): string {
   </details>`;
 }
 
-function crawled(data: Visitors['crawlers'], earlier: string) {
-  if (data === undefined) return '';
+function crawled({ crawlers: data, anonymous }: Visitors, earlier: string) {
+  if (data === undefined && !anonymous) return '';
   const num = (n: number) => n.toLocaleString('en-US');
+  const list = (key: string, items: string[], empty: string) => {
+    const rest = items.slice(ARRIVALS_SHOWN);
+    return (items.slice(0, ARRIVALS_SHOWN).join('') || `<div class="empty">${empty}</div>`) +
+      (rest.length ? `<details data-key="${key} rest"><summary class="more">${rest.length} more</summary>${rest.join('')}</details>` : '');
+  };
+  const heading = (name: string, unit: string) => `<header class="crawl"><h3>${name}</h3><span class="n">${unit}</span><span class="w">${earlier}</span></header>`;
   const rows = data?.rows.map(r => {
     const pun = r.site === 'puttingupnumbers';
     const base = pun ? 'https://puttingupnumbers.com' : 'https://drewhoover.com';
@@ -258,17 +264,32 @@ function crawled(data: Visitors['crawlers'], earlier: string) {
       ${paths}
     </details>`;
   }) ?? [];
-  const rest = rows.slice(ARRIVALS_SHOWN);
+  const visits = anonymous?.map(r => `
+    <details class="arrival crawl" data-key="anonymous ${esc(r.browser)} ${esc(r.site)}">
+      <summary class="row">
+        <span class="name"><span class="src">${esc(r.browser)}</span> ${DOT} ${esc(r.site)}</span>
+        <span class="n">${num(r.visits)}</span><span class="w">${num(r.earlier)}</span>
+      </summary>
+      <p class="foot">${esc(r.reason)} No taps or other reader actions recorded.</p>
+      ${r.paths.map(p => `<a class="row landing" href="${esc(p.href)}" target="_blank" rel="noopener noreferrer">
+        <span class="name">${esc(p.path)}</span><span class="n">${num(p.visits)}</span><span class="w"></span>
+      </a>`).join('')}
+    </details>`);
   return `
-    <header class="reads crawl"><h2>Crawled by Crawlers</h2><span class="n">reqs</span><span class="w">${earlier}</span></header>
-    ${rows.slice(0, ARRIVALS_SHOWN).join('') || `<div class="empty">${data ? 'no crawler requests' : 'Cloudflare unavailable'}</div>`}
-    ${rest.length ? `<details data-key="crawlers rest"><summary class="more">${rest.length} more</summary>${rest.join('')}</details>` : ''}
-    ${data ? `<p class="foot">Cloudflare estimates by user agent, including errors. Open a row for up to 10 top paths. Excludes Breathing Index. Updated ${ago(data.at)}.</p>` : ''}`;
+    <section class="crawled">
+      <h2>Crawled by Crawlers</h2>
+      ${heading('Named crawlers', 'reqs')}
+      ${list('crawlers', rows, data ? 'no crawler requests' : 'Cloudflare unavailable')}
+      ${data ? `<p class="foot">Cloudflare estimates by user agent, including errors. Excludes Breathing Index. Updated ${ago(data.at)}.</p>` : ''}
+      ${visits ? `${heading('Anonymous crawlers', 'visits')}
+        ${list('anonymous', visits, 'no suspected crawler visits')}
+        <p class="foot">Suspected crawls excluded from visitors. Open a row for the reason and up to 10 top paths.</p>` : ''}
+    </section>`;
 }
 
 function arrivals(s: Visitors): string {
   const reads = s.reads ?? []; // a worker older than the page sends none
-  if (s.arrivals.length === 0 && reads.length === 0 && s.crawlers === undefined) return '';
+  if (s.arrivals.length === 0 && reads.length === 0 && s.crawlers === undefined && !s.anonymous) return '';
   const words = SPAN_WORDS[s.span];
   const rows = s.arrivals.map(arrivalRow);
   const rest = rows.slice(ARRIVALS_SHOWN);
@@ -282,7 +303,7 @@ function arrivals(s: Visitors): string {
     ${reads.map(readRow).join('')}
     <p class="foot">Pages an assistant fetched to answer someone, by the site. Nobody visited, so no card below is one. A row opens to the pages.</p>`;
   return `
-  <section class="list arrivals">${arrived}${read}${crawled(s.crawlers, words.earlier)}
+  <section class="list arrivals">${arrived}${read}${crawled(s, words.earlier)}
   </section>`;
 }
 

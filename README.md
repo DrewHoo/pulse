@@ -19,13 +19,23 @@ call; a fetch is a server's, so it adds no visitor and no view), and
 Reddit: its referred views, and the Streak King links Reddit fetched this
 week, each a lead to look up there (Reddit's crawler fetching a link post's
 URL, or an `&amp;`-escaped fetch of a link in a post's or comment's text).
-Every count is real users only, as the Mixpanel project's VisitorType custom
-property sorts them: no bots (Bot Check's rules, plus the headless Mac at
-1440x900 that crawled Putting Up Numbers from 2026-11-03) and none of Drew's
-devices. Mixpanel's APIs can't read a custom property, so `worker/shape.ts`
-writes the rules out (`realWhere` for the export, `REAL_JQL` for the three
-numbers), and a change to VisitorType has to land there too. The link previews are bots' fetches and stay as they
-are.
+
+Pulse decides who counts independently of Mixpanel's `VisitorType` property.
+`worker/bots.ts` skips Drew's devices, test browsers, framed loads and declared
+bots. `worker/visitors.ts` joins the UTC days before it checks each visit.
+The screens and the alert use the same rules.
+
+Pulse excludes a visit if every pageview matches the same crawler pattern
+and the browser recorded no tap or other reader action. For example, the Mac
+rule requires direct Chrome 146 at 1440×900 on Putting Up Numbers. A query
+keeps the whole visit. `focused time` reports never extend a visit.
+
+An unfamiliar browser that reads one page counts by default. Pulse checks for
+groups of at least ten direct visits to one site in one clock hour with the
+same OS, browser, version and screen size. Each needs a different browser ID
+and a different path. Each can have only one pageview, no reader action and
+either no `leave` or fewer than ten seconds in view. These are estimates.
+
 On Numbers, Crawlers shows estimates from Cloudflare for the user
 agents in `worker/crawlers.ts`. It counts requests (including errors), response
 MB and 403s over the same seven local dates as Read by AI. It sends nothing to
@@ -53,12 +63,10 @@ The worker counts the numbers from Mixpanel's raw export (`worker/numbers.ts`),
 the same cached days the visitors screen reads (below), so a filter costs no
 call and switching filters is free. Until 2026-11-17 they were fifteen Query
 API calls a refresh for each filter, 54 an hour on Putting Up Numbers' screen
-alone. Three things still come from the Query API, since the export can't
-answer them: the link previews and Reddit's fetches (two calls each thirty
-minutes, unfiltered), because the share worker's events are a bot's and the
-export holds only real users'; and Putting Up Numbers' three numbers (below),
-one JQL query over 56 days that refreshes every six hours, about four calls a
-day. A failed refresh of either keeps the last good answer and doesn't ask
+alone. The Query API supplies link previews and Reddit's fetches (two calls
+each thirty minutes) and Putting Up Numbers' three numbers (below). The latter
+requires JQL access for one query over 56 days every six hours. A failed
+refresh of either keeps the last good answer and doesn't ask
 again for thirty minutes, and the screen draws without it if it has none.
 
 Mixpanel allows 60 calls an hour; when it answers 429 the worker sends nothing
@@ -108,10 +116,15 @@ expanded paths keep the sport, as in `/nba/build`. Read by AI counts the
 pages an assistant fetched to answer someone (the share workers' `ai fetch`)
 by assistant and site the same way, and a row opens to the pages, each a link.
 A fetch is a server's request, so it is nobody's visit and no card is one.
-Crawled by Crawlers shows request estimates by crawler and site, compared
-with the same span earlier. Expand a row for its ten most requested paths.
-The totals include errors and assets. The sport paths in `worker/sports.ts`
-identify separate sites on drewhoover.com. Blog has its own filter on Numbers.
+
+Crawled by Crawlers compares two lists with the same span earlier. Under
+Named crawlers, Cloudflare estimates requests by user agent and site,
+including errors and assets. Under Anonymous crawlers, Pulse counts the
+Mixpanel visits it excluded by browser pattern and site. Those visits stay
+visible even if Cloudflare has no data. Expand a row for up to ten paths
+and, for anonymous crawlers, the reason for exclusion. Each path counts
+once per visit. The sport paths in `worker/sports.ts` identify separate
+sites on drewhoover.com. Blog has its own filter on Numbers.
 The list shows 150 cards and a button for
 150 more. From 1000px wide the screen is
 columns, and the opened visitor reads in a pane beside the list.
@@ -123,9 +136,8 @@ Nothing names a site, so a new site, event or property needs no change here.
 The events come from Mixpanel's raw export, not the Query API. Mixpanel
 lists the export's 60 calls an hour apart from the Query API's, but on
 2026-11-17 the two refused as if they were one count, so budget them
-together. The export takes
-`realWhere` as its `where`, so the real-user rules stay in the two places
-they were. It answers whole UTC days, and a call over four days took 35
+together. The export asks for events with a `$device_id` or an `assistant`.
+It answers whole UTC days, and a call over four days took 35
 seconds where one day takes 3, so the worker asks a day a call: today's is
 cached five minutes and a finished day's a day. Both screens read the same
 days, so they're 12 calls an hour together, about 8 more a day for the

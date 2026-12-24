@@ -17,8 +17,8 @@
 // one export call each few minutes while a device is subscribed, which no
 // cached group below answers, since a check wants the last hour as it is now.
 //
-// The screens count from Mixpanel's raw export, one UTC day a call, real
-// users only (shape.ts, realWhere): no bots and none of Drew's own devices.
+// The screens count from Mixpanel's raw export, one UTC day a call.
+// Pulse separates anonymous crawlers after joining the days into visits.
 // Each day is a cached group, today's for TODAY_SECONDS and a finished day's
 // for FINISHED_DAY_SECONDS, and every screen and every filter read the same
 // copies. A call over four days took 35 seconds on 2026-11-17 where a day
@@ -31,8 +31,7 @@
 // finished days about eight more a day, and switching filters costs nothing.
 // The Query API keeps what the export can't answer:
 //
-//   - the link previews (2 calls each SLOW_SECONDS, 4 an hour), since the share
-//     worker's events are a bot's and the export's days hold only real users'
+//   - the link previews (2 calls each SLOW_SECONDS, 4 an hour), which have no device
 //   - Putting Up Numbers' three numbers (measures.ts), one JQL call over 56
 //     days each MEASURES_SECONDS, about four a day
 //
@@ -42,10 +41,10 @@
 //   GET /pulse/api/stats?path=puttingupnumbers|cfb-streak-king|…|all   (default puttingupnumbers)
 
 import {
-  BOT_AGENT, BOT_ID, DEFAULT_PATH, DREW_CITY, DREW_DEVICES, isPathKey, pathUrl, previewsOf, realWhere, redditWhere, SCRAPER_COUNTRIES,
+  DEFAULT_PATH, isPathKey, pathUrl, previewsOf, redditWhere,
   type PathKey, type Previews, type Series,
 } from './shape';
-import { ACTS, MEASURE_DAYS, MEASURES_JQL, measures, RESOLVE_SECONDS, SESSION_MINUTES, type MeasureDays } from './measures';
+import { ACTS, MEASURE_DAYS, MEASURES_JQL, measureDays, measures, RESOLVE_SECONDS, SESSION_MINUTES, type MeasureDays } from './measures';
 import { alertsRoute, check, isAlertsRoute, type AlertEnv, type Load } from './alerts';
 import { landingsOf } from './landings';
 import { minutesOf } from './minutes';
@@ -53,7 +52,7 @@ import { crawlerTotals, type CrawlCounts } from './crawlers';
 import { numbersOf, WEEK_HOURS } from './numbers';
 import { addDays, localNow, offsetMs, type LocalNow } from './time';
 import { isSpan, type Span } from './spans';
-import { exportDays, landingsFrom, readExported, spanHours, visitorsOf, type Exported } from './visitors';
+import { exportDays, landingsFrom, readExported, separateCrawlers, spanHours, visitorsOf, type Exported } from './visitors';
 
 export interface Env extends AlertEnv {
   MIXPANEL_SERVICE_ACCOUNT?: string; // secret: "<username>:<secret>" of a Mixpanel service account
@@ -73,7 +72,7 @@ const PREVIEWS_RETRY = 1800;
 const MEASURES_SECONDS = 21_600;
 const MEASURES_RETRY = 1800;
 const EXPORT_AT_ONCE = 2;
-const RAW_VERSION = 11; // bump with any change to what is fetched, so a stale cached group is skipped
+const RAW_VERSION = 12; // bump with any change to what is fetched, so a stale cached group is skipped
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
@@ -158,24 +157,23 @@ async function fetchMeasures(c: Client, today: string, url: string): Promise<Mea
     params: JSON.stringify({
       from: addDays(today, -(MEASURE_DAYS - 1)), to: today, url, event: env.PAGEVIEW_EVENT, acts: ACTS,
       offset: offsetMs(env.MIXPANEL_TZ), sessionMs: SESSION_MINUTES * 60_000, resolveMs: RESOLVE_SECONDS * 1000,
-      drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT, scraperCountries: SCRAPER_COUNTRIES,
     }),
   });
   const res = await ask(c, 'jql', `${env.MIXPANEL_API}/api/query/jql`, { method: 'POST', body });
   const answer = await res.json<unknown>();
   if (!Array.isArray(answer)) throw new Error('mixpanel jql: the answer is not a list');
-  return (answer[0] ?? {}) as MeasureDays; // no events in the window: an empty list
+  return measureDays(answer[0] ?? {}); // no events in the window: an empty list
 }
 
-// One UTC day of browsers' events from the raw export, real users only, and
-// the assistants' fetches the same call returns (visitors.ts, AiFetch): the
-// export's `where` takes the same expression the segmentation calls do. The
-// alert's check asks for two days in the hour after UTC midnight, to spend one
+// Keep browser events and assistant fetches. This leaves out tens of
+// thousands of share image requests without discarding possible readers. The
+// alert's check asks for two days soon after UTC midnight, to spend one
 // call where the screens' day a call would spend two.
 async function fetchDay(c: Client, date: string, to = date): Promise<Exported> {
   const { env } = c;
   const url = new URL(`${env.MIXPANEL_EXPORT}/api/2.0/export`);
-  const params = { project_id: env.MIXPANEL_PROJECT_ID, from_date: date, to_date: to, where: realWhere, time_in_ms: 'true' };
+  const where = '(defined(properties["$device_id"]) or defined(properties["assistant"]))';
+  const params = { project_id: env.MIXPANEL_PROJECT_ID, from_date: date, to_date: to, where, time_in_ms: 'true' };
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   return readExported(await (await ask(c, 'export', url, {}, 'text/plain')).text());
 }
@@ -278,7 +276,8 @@ const failure = (e: unknown) => (e instanceof RateLimited
 // three-second day never holds up the Query API's calls, and a pool of two,
 // since the export refuses a fourth call in one second (found 2026-11-17, when
 // eight days asked four at a time).
-async function eventsByDay(ctx: ExecutionContext, env: Env, days: string[]) {
+async function eventsByDay(ctx: ExecutionContext, env: Env, at: Date, hours: number) {
+  const days = exportDays(at, hours);
   const client: Client = { env, run: pool(EXPORT_AT_ONCE), limited: false };
   const today = days.at(-1);
   const groups = await Promise.all(days.map((date) => cachedGroup(
@@ -286,7 +285,7 @@ async function eventsByDay(ctx: ExecutionContext, env: Env, days: string[]) {
     () => fetchDay(client, date), { limit: 'export' },
   )));
   return {
-    events: groups.flatMap((g) => g.value.events),
+    ...separateCrawlers(groups.flatMap(g => g.value.events), env.PAGEVIEW_EVENT, at),
     fetches: groups.flatMap((g) => g.value.fetches),
     staleSince: oldestStale(groups),
     cache: days.map((date, i) => `${date}=${cacheState(groups[i]!)}`).join(' '),
@@ -309,7 +308,7 @@ const stats: Route = async (url, env, ctx) => {
   const client: Client = { env, run: pool(4), limited: false };
   try {
     const [days, previews, measured, crawlers] = await Promise.all([
-      eventsByDay(ctx, env, exportDays(at, WEEK_HOURS)),
+      eventsByDay(ctx, env, at, WEEK_HOURS),
       // neither of these is the screen's failure, or what its stale note reports: each draws as no answer without a copy
       cachedGroup<Previews | null>(ctx, `previews-${now.date}`, SLOW_SECONDS, () => fetchPreviews(client, now.date), { retry: PREVIEWS_RETRY })
         .catch(() => null),
@@ -344,11 +343,11 @@ const visitors: Route = async (url, env, ctx) => {
   const at = new Date();
   try {
     const [days, data] = await Promise.all([
-      eventsByDay(ctx, env, exportDays(at, spanHours(span))),
+      eventsByDay(ctx, env, at, spanHours(span)),
       crawls(env, localNow(env.MIXPANEL_TZ, at).date),
     ]);
     return json(
-      { ...visitorsOf(days.events, days.fetches, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, span, at),
+      { ...visitorsOf(days.events, days.fetches, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, span, at, days.crawls),
         crawlers: data && { at: data.at, rows: data[span] }, staleSince: days.staleSince },
       200, { 'x-pulse-cache': days.cache },
     );
@@ -361,7 +360,7 @@ const visitors: Route = async (url, env, ctx) => {
 const weekRoute = (shape: typeof landingsOf | typeof minutesOf): Route => async (_url, env, ctx) => {
   const at = new Date();
   try {
-    const days = await eventsByDay(ctx, env, exportDays(at, shape === minutesOf ? WEEK_HOURS + 24 : WEEK_HOURS));
+    const days = await eventsByDay(ctx, env, at, shape === minutesOf ? WEEK_HOURS + 24 : WEEK_HOURS);
     return json(
       { ...shape(days.events, env.PAGEVIEW_EVENT, env.MIXPANEL_TZ, at), staleSince: days.staleSince },
       200, { 'x-pulse-cache': days.cache },

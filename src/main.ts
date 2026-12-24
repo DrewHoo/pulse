@@ -144,15 +144,18 @@ function html(note: string): string {
 
 // A repaint replaces the whole screen, so it puts back what the reader had: a
 // list they opened (a card's events, an arrivals row), and how far down the
-// desktop's pane they were, if it still shows the same visitor.
+// desktop's columns they were.
 function paint(note = '') {
   const keys = (selector: string) => [...root.querySelectorAll<HTMLDetailsElement>(selector)].map((d) => d.dataset.key);
   const open = new Set(keys('details[open][data-key]'));
+  const arrivals = () => root.querySelector<HTMLElement>('.arrivals');
+  const arrivalsTop = arrivals()?.scrollTop;
   const paneOf = () => root.querySelector<HTMLElement>('.pane');
   const before = { id: paneOf()?.dataset.id, scrollTop: paneOf()?.scrollTop ?? 0 }; // read now: a removed element scrolls to 0
   root.classList.toggle('wide', view.wide);
   draw(html(note));
   for (const d of root.querySelectorAll<HTMLDetailsElement>('details[data-key]')) d.open = open.has(d.dataset.key);
+  if (arrivalsTop) arrivals()?.scrollTo(0, arrivalsTop);
   const pane = paneOf();
   if (pane && pane.dataset.id === before.id) pane.scrollTop = before.scrollTop;
 }

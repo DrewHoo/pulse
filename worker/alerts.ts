@@ -1,8 +1,9 @@
 import { countBy } from 'es-toolkit';
+import { SESSION_MINUTES } from './measures';
 import { sourceName } from './names';
 import { fromBase64Url, isSubscription, publicKeyOf, send, type Sent, type Subscription, type Vapid } from './push';
 import { ALERT_AT } from './thresholds';
-import { addressesOf, exportDays, visitsByBrowser, type SiteEvent } from './visitors';
+import { addressesOf, exportDays, separateCrawlers, visitsByBrowser, type SiteEvent } from './visitors';
 
 // The alert: a notification on Drew's devices when the visitors in the last
 // hour reach a number he picks. A cron trigger runs a check every few minutes
@@ -40,7 +41,8 @@ const mostFirst = (names: string[]): Named[] => Object.entries(countBy(names, (n
 export function lastHour(events: SiteEvent[], pageview: string, now: Date): LastHour {
   const to = now.getTime();
   const inHour = (e: SiteEvent) => e.name === pageview && e.at > to - HOUR_MS && e.at <= to;
-  const here = visitsByBrowser(events, pageview).flatMap(({ visits }) => {
+  const readers = separateCrawlers(events, pageview, now).events;
+  const here = visitsByBrowser(readers, pageview).flatMap(({ visits }) => {
     const visit = visits.filter((ofVisit) => ofVisit.some(inHour)).at(-1);
     if (!visit) return [];
     const first = visit[0]!;
@@ -210,7 +212,8 @@ export async function check(env: AlertEnv, load: Load, now: Date = new Date()): 
   if (devices.length === 0) return 'no device';
   if (state.backoffUntil > now.getTime()) return 'waiting out a 429';
 
-  const days = exportDays(now, 1); // one UTC day, or two in the hour after UTC midnight
+  // Activity just before the hour can distinguish a reader from a crawler.
+  const days = exportDays(now, 1 + SESSION_MINUTES / 60);
   let events: SiteEvent[];
   try {
     events = await load(days[0]!, days.at(-1)!);

@@ -27,6 +27,13 @@ describe('the last hour', () => {
     expect(lastHour([view('a', -3)], PAGEVIEW, NOW).count).toBe(0);
   });
 
+  it('keeps a reader with a tap and leaves the matching crawls out of the alert', () => {
+    const visits = crowd(40, { crawler: 'Chrome 1280×1200' });
+    const tap = { ...visits[0]!, name: 'leave', own: { taps: 1 } };
+    const future = { ...visits[1]!, name: 'query', at: NOW.getTime() + MINUTE };
+    expect(lastHour([...visits, tap, future], PAGEVIEW, NOW).count).toBe(1);
+  });
+
   it('names each visitor\'s site and source by the visit they are on', () => {
     const reddit = { referrer: 'https://www.reddit.com/' };
     const hour = lastHour([
@@ -171,10 +178,10 @@ describe('a check', () => {
     expect(pushes).toHaveLength(1);
   });
 
-  it('asks for one UTC day, or two in the hour after UTC midnight, in the one call', async () => {
+  it('asks for two UTC days in one call when a visit could have started yesterday', async () => {
     await post('/alerts/subscribe', DEVICE);
     await check(env, loading([]), NOW);
-    await check(env, loading([]), new Date('2026-11-21T00:20:00Z'));
+    await check(env, loading([]), new Date('2026-11-21T01:20:00Z'));
     expect(loads).toEqual([['2026-11-21', '2026-11-21'], ['2026-11-20', '2026-11-21']]);
   });
 

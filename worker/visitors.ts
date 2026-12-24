@@ -1,8 +1,10 @@
 import { groupBy, maxBy, sumBy, uniq, uniqBy } from 'es-toolkit';
+import { crawlerPattern, groupedCrawls, ignored, MIN_CRAWL, PASSIVE, patterns, type DirectVisit } from './bots';
 import { RESOLVE_SECONDS, SESSION_MINUTES } from './measures';
 import { addressOf, arrivalAddress, deviceName, placeName, sourceName, type Address } from './names';
 import { aiFetcherName } from './shape';
 import { SPANS, type Span } from './spans';
+import { QUICK_SECONDS } from './thresholds';
 import { addDays, localMidnight } from './time';
 
 // The visitors screen: who was here since midnight in the project's timezone,
@@ -55,8 +57,11 @@ export interface SiteEvent {
   deviceName?: string;    // "iPhone", "Android"; a desktop has none
   os?: string;
   browser?: string;
+  browserVersion?: number;
+  direct?: boolean;
   screenWidth?: number;
   screenHeight?: number;
+  crawler?: string;        // a possible match; scored with the rest of the visit
   own: Record<string, Value>; // the event's own properties
 }
 
@@ -80,7 +85,7 @@ export function readEvent(e: ExportedEvent): SiteEvent | null {
   const p = e.properties;
   const device = text(p.$device_id);
   const at = number(p.time);
-  if (!device || at === undefined) return null;
+  if (!device || at === undefined || e.event === AI_FETCH_EVENT || ignored(p)) return null;
   const own = Object.entries(p).filter(([name, v]) => isOwn(name) && v != null).map(([name, v]) => [name, value(v)]);
   return {
     name: e.event, at, device, url: text(p.$current_url) ?? '',
@@ -88,7 +93,10 @@ export function readEvent(e: ExportedEvent): SiteEvent | null {
     referrer: text(p.$referrer), utmSource: text(p.utm_source), firstReferrer: text(p.$initial_referrer),
     city: text(p.$city), region: text(p.$region), country: text(p.mp_country_code),
     deviceName: text(p.$device), os: text(p.$os), browser: text(p.$browser),
+    browserVersion: number(p.$browser_version),
+    direct: !p.$referring_domain && !p.utm_source && (!p.$referrer || p.$referrer === '$direct'),
     screenWidth: number(p.$screen_width), screenHeight: number(p.$screen_height),
+    crawler: crawlerPattern(p),
     own: Object.fromEntries(own),
   };
 }
@@ -99,8 +107,7 @@ export function readEvent(e: ExportedEvent): SiteEvent | null {
  * worker). ChatGPT, Claude or Perplexity fetched the page because a person
  * asked it something. It is a server's request, so it has no browser and is
  * nobody's visit, and it is the only trace a citation leaves when no click
- * follows. The events pass the export's real-user rules, as the link
- * previews do, so the days hold them.
+ * follows. The export includes events with an assistant alongside the browsers.
  */
 export interface AiFetch { at: number; assistant: string; url: string; site?: string; sport?: string }
 export const AI_FETCH_EVENT = 'ai fetch';
@@ -273,6 +280,7 @@ export interface Visitors {
   arrivals: Arrival[];
   reads: Read[];
   crawlers?: { at: string; rows: import('./crawlers').Crawl[] } | null;
+  anonymous?: AnonymousCrawl[];
   staleSince?: string | null; // set by index.ts when a day's events are the last good copy
 }
 
@@ -463,6 +471,95 @@ export function visitsByBrowser(events: SiteEvent[], pageview: string) {
   }));
 }
 
+export interface CrawlerVisit { at: number; browser: string; reason: string; site: string; views: SiteEvent[] }
+export interface AnonymousCrawl {
+  browser: string;
+  reason: string;
+  site: string;
+  visits: number;
+  earlier: number;
+  paths: { path: string; href: string; visits: number }[];
+}
+
+const crawlSite = (e: SiteEvent) => arrivalAddress(address(e)).site;
+
+// Join cached days first. A tap after UTC midnight can establish that the
+// page loaded before midnight belonged to a reader. A later, separate visit
+// by the same browser gets its own decision.
+export function separateCrawlers(events: SiteEvent[], pageview: string, now?: Date) {
+  if (now) events = events.filter(e => e.at <= now.getTime());
+  const excluded = new Set<SiteEvent>();
+  const crawls: CrawlerVisit[] = [];
+  const direct: (DirectVisit & { view: SiteEvent; visit: SiteEvent[] })[] = [];
+  const exclude = (visit: SiteEvent[], views: SiteEvent[], browser: string, reason: string) => {
+    const first = views[0]!;
+    crawls.push({ at: first.at, browser, reason, site: crawlSite(first), views });
+    for (const e of visit) excluded.add(e);
+  };
+  for (const browser of visitsByBrowser(events, pageview)) {
+    for (const visit of browser.visits) {
+      const acted = visit.some(e => e.name === LEAVE
+        ? Number(e.own.taps) > 0
+        : e.name !== pageview && !PASSIVE.includes(e.name));
+      if (acted) continue;
+      const views = visit.filter(e => e.name === pageview);
+      const first = views[0]!;
+      if (first.crawler && views.every(e => e.crawler === first.crawler)) {
+        const rule = patterns.find(p => p.name === first.crawler)!;
+        exclude(visit, views, rule.name, rule.reason);
+        continue;
+      }
+      const { at, device, os, browser, browserVersion, screenWidth, screenHeight } = first;
+      if (views.length !== 1 || !first.direct || !os || !browser || !browserVersion || !screenWidth || !screenHeight ||
+        visit.some(e => e.name === LEAVE && Number(e.own.seconds) >= QUICK_SECONDS)) continue;
+      const url = URL.parse(first.url);
+      if (!url) continue;
+      direct.push({ at, device, os, browser, browserVersion, screenWidth, screenHeight,
+        site: `${url.hostname}/${crawlSite(first)}`, path: url.pathname.replace(/\/+$/, '') || '/', view: first, visit });
+    }
+  }
+  for (const { view, visit } of groupedCrawls(direct)) {
+    const browser = `${view.os} ${view.browser} ${view.browserVersion} · ${view.screenWidth}×${view.screenHeight}`;
+    exclude(visit, [view], browser, `At least ${MIN_CRAWL} matching browsers in one hour. Each came direct to a different path and saw one page.`);
+  }
+  // Focus reports don't extend visits. Match them to the page load, as
+  // Minutes does, so a crawler can't add time to the reader counts.
+  const loadKey = (e: SiteEvent) => JSON.stringify([e.device, e.own.load]);
+  const loads = new Set(crawls.flatMap(c => c.views.filter(e => e.own.load).map(loadKey)));
+  return {
+    events: events.filter(e => !excluded.has(e) && !(e.name === FOCUSED && loads.has(loadKey(e)))),
+    crawls,
+  };
+}
+
+function anonymousOf(crawls: CrawlerVisit[], from: number, to: number, span: Span): AnonymousCrawl[] {
+  const back = SPANS[span].comparedDaysBack * DAY_MS;
+  const rows = new Map<string, Omit<AnonymousCrawl, 'paths'> & { counts: Map<string, AnonymousCrawl['paths'][number]> }>();
+  for (const { at, browser, site, reason, views } of crawls) {
+    const current = at >= from && at <= to;
+    if (!current && !(at >= from - back && at <= to - back && at < from)) continue;
+    const key = JSON.stringify([browser, site]);
+    let row = rows.get(key);
+    if (!row) {
+      row = { browser, site, visits: 0, earlier: 0, reason, counts: new Map() };
+      rows.set(key, row);
+    }
+    if (!current) { row.earlier++; continue; }
+    row.visits++;
+    const counts = row.counts;
+    for (const url of uniqBy(views.map(e => URL.parse(e.url)), u => u && u.origin + u.pathname)) {
+      if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) continue;
+      const href = url.origin + url.pathname;
+      const entry = counts.get(href) ?? { href, path: url.pathname, visits: 0 };
+      entry.visits++;
+      counts.set(href, entry);
+    }
+  }
+  return [...rows.values()].filter(r => r.visits).map(({ counts, ...row }) => ({
+    ...row, paths: [...counts.values()].sort((a, b) => b.visits - a.visits || a.path.localeCompare(b.path)).slice(0, 10),
+  })).sort((a, b) => b.visits - a.visits || a.browser.localeCompare(b.browser));
+}
+
 // A visit arrives when it starts: who, when, from where, and the page it landed on.
 interface Arrived { device: string; start: number; source: string; landing: Address }
 
@@ -561,6 +658,7 @@ export const spanHours = (span: Span) => {
  */
 export function visitorsOf(
   events: SiteEvent[], fetches: AiFetch[], pageview: string, tz: string, span: Span, now: Date = new Date(),
+  crawls: CrawlerVisit[] = [],
 ): Visitors {
   const to = now.getTime();
   const { days, fromMidnight } = SPANS[span];
@@ -577,6 +675,7 @@ export function visitorsOf(
     visitors: visitors.sort((a, b) => b.visits[0]!.end - a.visits[0]!.end),
     arrivals: arrivalsOf(arrivedOf(browsers, pageview).map(a => ({ ...a, landing: arrivalAddress(a.landing) })), from, to, span),
     reads: readsOf(fetches, from, to, span),
+    anonymous: anonymousOf(crawls, from, to, span),
   };
 }
 

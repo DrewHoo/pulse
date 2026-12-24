@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTS, MEASURES_JQL, measures, quantile, type MeasureDay, type MeasureDays } from './measures';
-import { BOT_AGENT, BOT_ID, DREW_CITY, DREW_DEVICES } from './shape';
+import { ACTS, MEASURES_JQL, measureDays, measures, quantile, type MeasureDay, type MeasureDays } from './measures';
 import { measuresList } from '../src/render';
 
 // The JQL against a stand-in for Mixpanel's runtime: a visitor's events arrive
@@ -42,17 +41,16 @@ function run(events: Ev[]): MeasureDays {
   const params = {
     from: '2026-09-09', to: '2026-11-03', url: 'puttingupnumbers.com/', event: VIEW, acts: ACTS,
     offset: -5 * 3600_000, sessionMs: 30 * 60_000, resolveMs: 2000,
-    drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT,
   };
   const main = new Function('Events', 'params', `${MEASURES_JQL}\nreturn main();`);
-  return (main(runtime(events), params) as MeasureDays[])[0]!;
+  return measureDays(main(runtime(events), params)[0]);
 }
 
 // [seconds after T0, event, path], one visitor's
 const visitor = (id: string, acts: [number, string, string, Record<string, unknown>?][]): Ev[] =>
   acts.map(([s, name, path, props]) => ({
     name: name === 'view' ? VIEW : name, time: T0 + s * 1000, distinct_id: id,
-    properties: { $current_url: `${ORIGIN}${path}`, ...props },
+    properties: { $current_url: `${ORIGIN}${path}`, $device_id: id, ...props },
   }));
 
 const day = (events: Ev[]): MeasureDay => run(events)['2026-11-03']!;
@@ -123,9 +121,29 @@ describe('a session', () => {
     expect(d).toEqual({});
   });
 
+  it('keeps the visit with a tap or query and omits the separate crawl from PUN landings', () => {
+    const match = { $os: 'Windows', $browser: 'Chrome', $browser_version: 146, $screen_width: 1920, $screen_height: 1080 };
+    const d = day(visitor('a', [
+      [0, 'view', '/nba/', match], [1, 'leave', '/nba/', { taps: 0 }],
+      [2000, 'view', '/nba/', match], [2010, 'leave', '/nba/', { taps: 1 }],
+      [4000, 'view', '/nba/', match], [4001, 'query', '/nba/'],
+    ]));
+    expect(d).toMatchObject({ landings: 2, acted: 1, hunted: 1 });
+  });
+
   it('reads only this site', () => {
-    const other = visitor('a', [[0, 'view', '/x/']]).map((e) => ({ ...e, properties: { $current_url: 'https://drewhoover.com/cfb-streak-king/' } }));
+    const other = visitor('a', [[0, 'view', '/x/', { $current_url: 'https://drewhoover.com/cfb-streak-king/' }]]);
     expect(run(other)).toEqual({});
+  });
+
+  it('checks all batches for a crawl before counting direct single-page visits', () => {
+    const screen = { $os: 'Windows', $browser: 'Chrome', $browser_version: 159, $screen_width: 1200, $screen_height: 800 };
+    const group = Array.from({ length: 10 }, (_, i) => visitor(`v${i}`, [[i, 'view', `/cfb/teams/${i}/`, screen]])).flat();
+    const reader = visitor('reader', [[0, 'view', '/nba/teams/lakers/', screen], [15, 'leave', '/', { seconds: 15 }]]);
+    expect(day([...group, ...reader])).toMatchObject({ landings: 1, team: { landings: 1, named: 1 } });
+    const nine = day(group.slice(1));
+    expect(nine.team).toMatchObject({ landings: 9, named: 9, acted: 0 });
+    expect(nine).not.toHaveProperty('direct');
   });
 });
 

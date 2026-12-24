@@ -188,7 +188,6 @@ button.more { display: block; width: 100%; margin-top: 6px; padding: 10px; backg
 
 .arrivals { margin-bottom: 12px; }
 .arrivals header, .arrivals .row { grid-template-columns: 1fr 34px 46px; }
-.arrivals header.crawl, .arrivals .crawl .row { grid-template-columns: 1fr 54px 56px; }
 .arrivals .landing .name { white-space: normal; overflow-wrap: anywhere; }
 .arrivals .row .n { color: var(--hi3); }
 .arrival[open] > summary .name { white-space: normal; }
@@ -196,6 +195,16 @@ button.more { display: block; width: 100%; margin-top: 6px; padding: 10px; backg
 .landing .n { color: var(--mute); font-weight: 400; }
 a.landing { color: inherit; text-decoration: none; }
 .arrivals header.reads { margin-top: 14px; }
+.crawled { margin-top: 14px; }
+.crawled > h2 { padding-left: 2px; }
+.crawled header { margin-top: 8px; }
+.crawled header h3 { margin: 0; font-weight: 600; }
+.crawled .crawl[open] { background: var(--dim); }
+.crawled .crawl[open] .foot { margin: 4px 8px 6px 14px; line-height: 1.4; }
+.crawled .row .name { white-space: normal; overflow-wrap: anywhere; }
+.crawled header.crawl, .crawled .crawl .row { grid-template-columns: minmax(0, 1fr) 46px 48px; }
+.crawled summary .name::before { content: '▸'; display: inline-block; width: 12px; color: var(--mute); }
+.crawled [open] > summary .name::before { content: '▾'; }
 
 .people > h2 { font-size: 12px; padding: 0 2px 4px; border-bottom: 1px solid var(--line); }
 .narrowed {
@@ -321,7 +330,7 @@ main.wide { max-width: 1320px; }
 .wide .day em { font-size: 11px; }
 @media (min-width: 1280px) {
   .wide .columns { grid-template-columns: 300px minmax(380px, 440px) minmax(0, 1fr); }
-  .wide .arrivals { grid-row: 1; position: sticky; top: 12px; }
+  .wide .arrivals { grid-row: 1; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
   .wide .people { grid-column: 2; grid-row: 1; }
   .wide .pane { grid-column: 3; grid-row: 1; }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  exportDays, landingsFrom, spanHours, readEvent, readExport, readExported, readFetch, visitOf, visitorsOf, EVENTS_KEPT, LANDING_DAYS, type AiFetch, type ExportedEvent, type SiteEvent,
+  exportDays, landingsFrom, spanHours, readEvent, readExport, readExported, readFetch, separateCrawlers, visitOf, visitorsOf, EVENTS_KEPT, LANDING_DAYS, type AiFetch, type ExportedEvent, type SiteEvent,
 } from './visitors';
 
 const VIEW = '$mp_web_page_view';
@@ -46,6 +46,7 @@ describe('reading the export', () => {
     const preview = exported({ time: 7, distinct_id: 'unfurl:imessage', $insert_id: 'p', url: `${HT}/` }, 'share unfurl');
     const lines = [fetched, fetched, seen, preview].map((e) => JSON.stringify(e)).join('\n');
     expect(readEvent(fetched)).toBeNull();
+    expect(readEvent(exported({ ...fetched.properties, $device_id: 'x' }, 'ai fetch'))).toBeNull();
     expect(readFetch(seen)).toBeNull();
     expect(readFetch(preview)).toBeNull();
     const day = readExported(lines);
@@ -64,6 +65,67 @@ describe('reading the export', () => {
     ]);
     // a week back, for a source's landing pages
     expect(exportDays(new Date('2026-11-17T14:40:00Z'), LANDING_DAYS * 24)).toHaveLength(8);
+  });
+});
+
+describe('anonymous crawlers', () => {
+  const win = { $os: 'Windows', $browser: 'Chrome', $screen_width: 1280, $screen_height: 1200 };
+  const page = (at: number, path: string, more = {}) => readEvent({
+    event: VIEW, properties: { ...win, time: at, $device_id: 'a', site: 'hostile-territory', $current_url: HT + path, ...more },
+  })!;
+
+  it('decides separately for each visit, keeping taps, queries and unfamiliar actions even across UTC midnight', () => {
+    const midnight = Date.parse('2026-11-17T00:00:00Z');
+    const first = page(midnight - 1000, '/a', { load: 'first' });
+    const next = page(midnight + 1_801_000, '/b', { load: 'next' });
+    const focus = { ...first, name: 'focused time', at: midnight + 900_000 };
+    const later = { ...next, name: 'focused time', at: next.at + 10_000 };
+    for (const action of [{ name: 'leave', own: { taps: 1 } }, { name: 'query' }, { name: 'new action' }]) {
+      const act = { ...first, ...action, at: midnight + 1000 };
+      const result = separateCrawlers([next, later, act, focus, first], VIEW);
+      expect(result.events).toEqual([act, focus, first]);
+      expect(result.crawls).toMatchObject([{ views: [next] }]);
+    }
+    expect(separateCrawlers([first, view(0, '/', { at: midnight })], VIEW).crawls).toEqual([]);
+  });
+
+  it('counts visits per pattern and site and counts each path only once per visit', () => {
+    const a = page(minutesAgo(50), '/a/?x=1');
+    const b = page(minutesAgo(10), '/a/?x=2');
+    const { crawls, events } = separateCrawlers([
+      a, page(minutesAgo(49), '/a/?x=2'), page(minutesAgo(48), '/b/'), b,
+      { ...b, name: 'readnext shown' }, { ...b, name: 'leave', own: { taps: 0 } },
+      page(minutesAgo(1441), '/yesterday/'), page(minutesAgo(40), '/', { $device_id: 'other', site: 'cfb-streak-king',
+        $current_url: 'https://drewhoover.com/cfb-streak-king/' }),
+    ], VIEW);
+    expect(events).toEqual([]);
+    const answer = visitorsOf(events, [], VIEW, TZ, '24h', NOW, crawls);
+    expect(answer.anonymous).toMatchObject([
+      { site: 'hostile territory', visits: 2, earlier: 1, reason: expect.stringContaining('1280×1200'),
+        paths: [{ path: '/hostile-territory/a/', href: HT + '/a/', visits: 2 }, { path: '/hostile-territory/b/', visits: 1 }] },
+      { site: 'streak king', visits: 1, earlier: 0 },
+    ]);
+    expect(answer.visitors).toEqual([]);
+    expect(answer.arrivals).toEqual([]);
+  });
+
+  it('requires ten matching direct browsers on different paths in one hour for an unfamiliar pattern', () => {
+    const group = Array.from({ length: 10 }, (_, i) => page(minutesAgo(20), `/team/${i}`, {
+      $device_id: `v${i}`, $browser_version: 159, $screen_width: 1500,
+    }));
+    const last = group.pop()!;
+    for (const change of [{ direct: false }, { at: minutesAgo(70) }, { browserVersion: 158 }, { device: 'v0' },
+      { url: `${HT}/team/0/?x=1` }, { screenWidth: 1501 }, { site: 'cfb-streak-king' }]) {
+      expect(separateCrawlers([...group, { ...last, ...change }], VIEW).crawls).toEqual([]);
+    }
+    const all = [...group, last];
+    for (const extra of [{ ...last, name: 'leave', own: { seconds: 10 } }, { ...last, name: 'query' }, last]) {
+      expect(separateCrawlers([...all, extra], VIEW).crawls).toEqual([]);
+    }
+    const result = separateCrawlers(all, VIEW);
+    expect(result.events).toEqual([]);
+    expect(result.crawls).toHaveLength(10);
+    expect(result.crawls[0]?.reason).toContain('10 matching browsers');
   });
 });
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aiFetcherName, aiName, BOT_AGENT, BOT_ID, DREW_CITY, DREW_DEVICES, outsideName, pageName, previewsOf, REAL_JQL, realWhere, redditLink,
-  SCRAPER_COUNTRIES, siteName, type Series,
+  aiFetcherName, aiName, outsideName, pageName, previewsOf, redditLink, siteName, type Series,
 } from './shape';
+import { BOT_JQL, crawlerPattern, DREW_DEVICES, ignored } from './bots';
 import { addDays, localMidnight, localNow } from './time';
 
 const series = (values: Record<string, Record<string, number>>): Series => ({ data: { series: [], values } });
@@ -113,10 +113,13 @@ describe('time', () => {
 });
 
 describe('who counts', () => {
-  // REAL_JQL run the way JQL runs it, with the lists as params
-  const real = new Function('params', `${REAL_JQL}; return real;`)({
-    drewDevices: DREW_DEVICES, drewCity: DREW_CITY, botId: BOT_ID, botAgent: BOT_AGENT, scraperCountries: SCRAPER_COUNTRIES,
-  }) as (e: { distinct_id: string; properties: Record<string, unknown> }) => boolean;
+  const jql = new Function(`${BOT_JQL}; return { ignored, crawlerPattern };`)();
+  const real = (e: { distinct_id: string; properties: Record<string, unknown> }) => {
+    const p = { ...e.properties, distinct_id: e.distinct_id };
+    expect(jql.ignored(e)).toBe(ignored(p));
+    expect(jql.crawlerPattern(p)).toBe(crawlerPattern(p));
+    return !ignored(p) && !crawlerPattern(p);
+  };
   const reader = { $os: 'iOS', $screen_width: 390, $screen_height: 844, $city: 'Chicago', user_agent: 'Mozilla/5.0 (iPhone)' };
   const ev = (properties: Record<string, unknown>, distinct_id = '$device:reader') => ({ distinct_id, properties });
 
@@ -130,13 +133,21 @@ describe('who counts', () => {
     expect(real(ev({ ...reader, $city: 'North Haven' }))).toBe(false);
   });
 
-  it('drops the bots Bot Check names, and the headless Mac at 1440x900', () => {
+  it('drops declared bots and narrows the Mac rule to direct Chrome 146 on PUN', () => {
     expect(real(ev(reader, 'crawl:bingbot'))).toBe(false);
     expect(real(ev({ ...reader, user_agent: 'Mozilla/5.0 HeadlessChrome/146' }))).toBe(false);
+    expect(real(ev({ ...reader, user_agent: 'Mozilla/5.0 Claude-Agent/1.0' }))).toBe(false);
+    expect(real(ev({ ...reader, user_agent: 'Mozilla/5.0 Claude/1.0' }))).toBe(true);
     expect(real(ev({ ...reader, framed: true }))).toBe(false);
     expect(real(ev({ ...reader, $screen_width: 800, $screen_height: 600 }))).toBe(false);
     expect(real(ev({ ...reader, $os: 'Linux', $screen_width: 1920, $screen_height: 1080, $city: undefined }))).toBe(false);
-    expect(real(ev({ ...reader, $os: 'Mac OS X', $screen_width: 1440, $screen_height: 900, $city: 'Princeton' }))).toBe(false);
+    const mac = { ...reader, $os: 'Mac OS X', $screen_width: 1440, $screen_height: 900, $browser: 'Chrome',
+      $browser_version: 146, $current_url: 'https://puttingupnumbers.com/nba/' };
+    expect(real(ev(mac))).toBe(false);
+    expect(real(ev({ ...mac, $browser_version: 159 }))).toBe(true);
+    expect(real(ev({ ...mac, $browser: 'Safari' }))).toBe(true);
+    expect(real(ev({ ...mac, $referring_domain: 'www.google.com' }))).toBe(true);
+    expect(real(ev({ ...mac, $current_url: 'https://drewhoover.com/blog/' }))).toBe(true);
   });
 
   it('drops the scrapers that passed until 2026-12-05, and keeps the readers beside them', () => {
@@ -166,15 +177,21 @@ describe('who counts', () => {
     expect(real(ev({ ...sk, $browser_version: 159 }))).toBe(true);
   });
 
-  it('says the same rules to the segmentation API', () => {
-    expect(realWhere).toMatch(/^not \(/);
-    for (const id of DREW_DEVICES) expect(realWhere).toContain(id);
-    expect(realWhere).toContain('properties["$os"] == "Mac OS X" and properties["$screen_width"] == 1440 and properties["$screen_height"] == 900');
-    expect(realWhere).toContain('"headless" in lower(properties["user_agent"])');
-    expect(realWhere).toContain('properties["$os"] == "Windows" and properties["$screen_width"] == 2560 and properties["$screen_height"] == 1600');
-    expect(realWhere).toContain('properties["mp_country_code"] in ["SG","CN"]');
-    expect(realWhere).toContain('not defined(properties["$referring_domain"])');
-    expect(realWhere).toContain('properties["$browser_version"] in [133,134,135,136,137,138,139,140,141,142,146,150,156]');
+  it('checks the browser, version, site and source on December’s new screens', () => {
+    const win = { $os: 'Windows', $browser: 'Chrome', $browser_version: 146, $current_url: 'https://drewhoover.com/cfb-streak-king/game/' };
+    for (const [w, h] of [[1536, 864], [1707, 960], [1707, 1067], [2048, 1152], [2560, 1440]]) {
+      const page = { ...win, $screen_width: w, $screen_height: h };
+      expect(real(ev(page))).toBe(false);
+      expect(real(ev({ ...page, $browser_version: 159 }))).toBe(true);
+      expect(real(ev({ ...page, utm_source: 'reddit' }))).toBe(true);
+    }
+    const pun = { ...win, $current_url: 'https://puttingupnumbers.com/cfb/', $screen_width: 1920, $screen_height: 1080 };
+    expect(real(ev(pun))).toBe(false);
+    expect(real(ev({ ...pun, $browser_version: 156 }))).toBe(true);
+    expect(real(ev({ ...win, $screen_width: 1280, $screen_height: 1200, $current_url: 'https://drewhoover.com/hostile-territory/' }))).toBe(false);
+    const android = { $os: 'Android', $browser: 'Chrome', $browser_version: 99, $screen_width: 1600, $screen_height: 1200 };
+    expect(real(ev(android))).toBe(true);
+    expect(real(ev({ ...android, user_agent: 'Chrome/99 MicroMessenger/7.0.1' }))).toBe(false);
   });
 });
 
